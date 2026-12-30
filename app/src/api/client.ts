@@ -41,13 +41,13 @@ export function setFetcher(next: Fetcher): void {
 }
 
 // Android 上用 XHR 默认的文本响应上传文件，避免 fetch 读取响应失败后重复提交。
-function upload(url: string, headers: Record<string, string>, form: FormData, progress: (percent: number) => void): Promise<Response> {
+function upload(url: string, headers: Record<string, string>, form: FormData, progress?: (percent: number) => void): Promise<Response> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.timeout = 300_000;
     for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
-    xhr.upload.onprogress = ({ loaded, total }) => {
+    if (progress) xhr.upload.onprogress = ({ loaded, total }) => {
       if (total > 0) progress(Math.floor(loaded * 100 / total));
     };
     xhr.onerror = xhr.ontimeout = xhr.onabort = () => reject(new ApiError("network", NETWORK));
@@ -68,7 +68,8 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   let res: Response;
   try {
     const url = `${apiBase()}${path}`;
-    res = onUpload && init.method === "POST" && body instanceof FormData
+    // 餐照等上传没有进度回调，也必须走同一条文件上传路径。
+    res = init.method === "POST" && body instanceof FormData
       ? await upload(url, headers, body, onUpload)
       : await fetcher(url, { ...init, headers, body });
   } catch {
