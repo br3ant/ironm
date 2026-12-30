@@ -730,7 +730,7 @@ def with_images(rows: list[dict[str, Any]], board: str = "move") -> None:
         elif board == "plan":
             r["image"] = _move_image(plan_cover(r["key"]))
         elif im := image_for(r["key"]):
-            r["image"], r["credit"] = im["url"], im
+            r["image"], r["credit"] = im["url"], None if im.get("own") else im  # 自己画的不写来源（§403）
 
 
 # ---- 训练计划榜（§80）--------------------------------------------------------------------------
