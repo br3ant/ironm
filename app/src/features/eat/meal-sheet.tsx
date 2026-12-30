@@ -4,7 +4,7 @@ import { Image, StyleSheet, View } from "react-native";
 
 import { api } from "@/api/client";
 import { useAuthedImage } from "@/lib/authed-image";
-import { Button, Note, PixelText, T } from "@/ui/pixel";
+import { Button, Field, Note, PixelText, T } from "@/ui/pixel";
 import { color, space } from "@/ui/theme";
 
 import { FoodLines } from "./food-lines";
@@ -41,6 +41,17 @@ export function MealDetail({ meal: x, done }: { meal: Meal; done: (d: Day, flash
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const hasFoods = !!x.foods?.length;
+  const [name, setName] = useState(x.name);
+  const rename = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      done(await api<Day>(`/iron/api/meals/${x.id}`, { method: "PATCH", json: { name: name.trim() } }), "餐名已更新");
+    } catch (e) {
+      setMsg(errText(e));
+      setBusy(false);
+    }
+  };
 
   const save = async () => {
     const foods = readLines(rows);
@@ -73,6 +84,10 @@ export function MealDetail({ meal: x, done }: { meal: Meal; done: (d: Day, flash
   const caption = [hasFoods ? "营养按食物库算" : "营养是估算的", x.confidence ? `把握：${x.confidence}` : "", x.note ?? ""].filter(Boolean).join("；");
   return (
     <View style={s.stack}>
+      <View style={s.row}>
+        <Field accessibilityLabel="餐名" style={{ flex: 1 }} value={name} onChangeText={setName} maxLength={40} editable={!busy} />
+        <Button title="保存餐名" small onPress={rename} disabled={busy || !name.trim() || name.trim() === x.name} />
+      </View>
       {x.has_photo ? <MealPhoto id={x.id} /> : x.image ? (
         <View style={s.stack}>
           <View style={s.hero}><FoodTile name={x.name} image={x.image} size={120} /></View>
@@ -101,7 +116,7 @@ export function MealDetail({ meal: x, done }: { meal: Meal; done: (d: Day, flash
 
 const s = StyleSheet.create({
   stack: { gap: space.m },
-  row: { flexDirection: "row" },
+  row: { flexDirection: "row", alignItems: "center", gap: space.s },
   grid: { flexDirection: "row", flexWrap: "wrap", rowGap: space.s },
   cell: { width: "50%", gap: 2 },
   unit: { fontSize: 13 },

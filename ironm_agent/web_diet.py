@@ -128,6 +128,24 @@ async def add_from_foods(
     return await _save_meal(store, user_id, meal)
 
 
+class RenameMealIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=40)
+
+
+@router.patch("/iron/api/meals/{meal_id}")
+async def rename_meal(
+    meal_id: str, body: RenameMealIn, user_id: str = Depends(_verify()), store: MealStore = MEALS
+) -> dict[str, Any]:
+    from ironm_agent.web_more import _day_json
+
+    day = await store.rename(user_id, meal_id, body.name)
+    if day is None:
+        raise HTTPException(404, "这条记录不存在")
+    _log.info("meal renamed")
+    return await _day_json(user_id, day, store)
+
+
 class EditIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

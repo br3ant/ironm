@@ -537,6 +537,7 @@ class MealStore(Protocol):
     async def day(self, user_id: str, day: date) -> list[StoredMeal]: ...
     async def since(self, user_id: str, day: date) -> list[StoredMeal]: ...
     async def replace(self, user_id: str, meal_id: str, meal: Meal) -> StoredMeal | None: ...
+    async def rename(self, user_id: str, meal_id: str, name: str) -> date | None: ...
     async def photo(self, user_id: str, meal_id: str) -> tuple[bytes, str] | None: ...
     async def delete(self, user_id: str, meal_id: str) -> bool: ...
     async def deleted(self, user_id: str, day: date) -> list[StoredMeal]: ...
@@ -614,6 +615,13 @@ class MealBook:
             (r for u, r, _, _ in self.rows.values() if u == user_id and r.day == day and r.deleted is not None),
             key=lambda r: r.deleted or r.created,
         )
+
+    async def rename(self, user_id: str, meal_id: str, name: str) -> date | None:
+        found = self.rows.get(meal_id)
+        if not found or found[0] != user_id or found[1].deleted is not None:
+            return None
+        await self.replace(user_id, meal_id, found[1].meal.model_copy(update={"name": name}))
+        return found[1].day
 
     async def replace(self, user_id: str, meal_id: str, meal: Meal) -> StoredMeal | None:
         found = self.rows.get(meal_id)
@@ -705,6 +713,16 @@ class PgMeals:
             {"uid": user_id, "day": day},
         )
         return self._rows(rows)
+
+    async def rename(self, user_id: str, meal_id: str, name: str) -> date | None:
+        # 在当前记录上只改餐名，不用旧的整餐快照覆盖其他设备刚调整的份量。
+        rows = await self._q(
+            "UPDATE ironm_meal SET content = encrypt_content(CAST(jsonb_set("
+            "CAST(decrypt_content(content) AS jsonb), '{name}', to_jsonb(CAST(:name AS text))) AS text)) "
+            "WHERE user_id = :uid AND id = :id AND deleted_at IS NULL RETURNING day",
+            {"uid": user_id, "id": meal_id, "name": name},
+        )
+        return rows[0]["day"] if rows else None
 
     async def replace(self, user_id: str, meal_id: str, meal: Meal) -> StoredMeal | None:
         rows = await self._q(

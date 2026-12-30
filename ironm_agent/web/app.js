@@ -4611,7 +4611,22 @@ async function loadPhoto(id, box) {
 function mealSheet(x, redraw) {
   const photo = h("div", { class: "meal-photo", hidden: !x.has_photo });
   if (x.has_photo) loadPhoto(x.id, photo);
-  openSheet(`${x.kind} · ${x.name}`, photo,
+  const name = h("input", { type: "text", value: x.name, maxlength: 40, required: true, "aria-label": "餐名" });
+  const saveName = h("button", { class: "btn small", type: "submit", disabled: true }, "保存餐名");
+  const checkName = () => { saveName.disabled = !name.value.trim() || name.value.trim() === x.name; };
+  name.addEventListener("input", checkName);
+  const rename = h("form", { class: "btn-row", onsubmit: async (e) => {
+    e.preventDefault();
+    if (saveName.disabled) return;
+    saveName.disabled = name.disabled = true;
+    try {
+      const day = await api(`/iron/api/meals/${x.id}`, { method: "PATCH", body: JSON.stringify({ name: name.value.trim() }) });
+      if (rename.isConnected) closeSheet();
+      redraw(day); flash("餐名已更新");
+    } catch (err) { flash(err.message); name.disabled = false; checkName(); }
+  } }, name, saveName);
+  rename.style.gridTemplateColumns = "minmax(0, 1fr) auto";
+  openSheet(`${x.kind} · ${x.name}`, rename, photo,
     !x.has_photo && x.image ? foodTile(x.name, x.image, "", "hero") : null, !x.has_photo ? imageCredit(x.image) : null,
     h("div", { class: "macro-grid" }, [["热量", x.macros.kcal, "千卡"], ["蛋白质", x.macros.protein_g, "克"], ["碳水", x.macros.carbs_g, "克"], ["脂肪", x.macros.fat_g, "克"]]
       .map(([k, v, u]) => h("div", {}, h("b", {}, Math.round(v), h("small", {}, u)), h("span", {}, k)))),

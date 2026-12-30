@@ -18,6 +18,7 @@ test.each([[true, false], [false, false], [true, true], [false, true]])("photo r
       if (dismiss) await fireEvent.press(screen.getByText("关闭"));
       return { ...day, meal, meals: [meal, { ...meal, name: "Other", id: "old" }] };
     }
+    if (path === "/iron/api/meals/new" && options?.method === "PATCH") return { ...day, meals: [{ ...meal, name: "New name" }] };
     if (path === "/iron/api/meals") return day;
     return path === "/iron/api/metrics" ? { metrics: [] } : null;
   });
@@ -29,5 +30,9 @@ test.each([[true, false], [false, false], [true, true], [false, true]])("photo r
   else {
     expect(screen.getByText("午餐 · Test meal")).toBeTruthy();
     expect(screen.getByText("保存份量")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("餐名"), " New name ");
+    await fireEvent.press(screen.getByText("保存餐名"));
+    expect(request).toHaveBeenCalledWith("/iron/api/meals/new", { method: "PATCH", json: { name: "New name" } });
+    expect(screen.queryByText("午餐 · Test meal")).toBeNull();
   }
 });
