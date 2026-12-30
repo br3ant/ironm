@@ -4,7 +4,7 @@ import { fetch as streamFetch } from "expo/fetch";
 import { getCalendars } from "expo-localization";
 
 import { api, ApiError } from "@/api/client";
-import { API_BASE } from "@/config";
+import { apiBase } from "@/config";
 import { appendPhoto, type Photo } from "@/lib/photo";
 
 import { type ChatBlock, parseSseText, readSse } from "./sse";
@@ -57,7 +57,7 @@ export async function streamChat({ token, question, session, files = [], signal,
   if (token) headers.Authorization = `Bearer ${token}`;
   let res: Awaited<ReturnType<typeof streamFetch>>;
   try {
-    res = await streamFetch(`${API_BASE}/api/chat`, {
+    res = await streamFetch(`${apiBase()}/api/chat`, {
       method: "POST",
       headers,
       // 附件（§152）：传好的照片原样带上，由这一轮登记和识别

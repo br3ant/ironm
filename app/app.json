@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "IronM",
+    "name": "IronM Private",
     "slug": "ironm",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,6 +10,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.br3ant.ironm",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -19,6 +20,7 @@
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
+      "./plugins/withReleaseSigning",
       "expo-router",
       "expo-status-bar",
       "expo-secure-store",

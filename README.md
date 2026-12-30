@@ -223,6 +223,8 @@ This is a test deployment: it gets updated often and may have rough edges. Keep 
 
 There is no iOS app yet; use the web version.
 
+For self-hosting, build IronM Private from this branch and tap “服务器” at the bottom of the sign-in screen to change the HTTPS address. The official v0.10.0 APK connects only to the hosted service. See [deploy/self-host.md](deploy/self-host.md) (in Chinese).
+
 ### 🖥️ Run it yourself (optional)
 
 If you'd rather keep all your data on your own computer, run your own copy. You need a computer and an LLM API key.

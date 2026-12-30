@@ -1,8 +1,9 @@
 // "我"的设置里各行点开的内容（同网页 memorySheet、gearSection、addGrid、filesSection、citySection、modelSheet）。
-// 都放在弹出页里；上传报告在手机上拍照或从相册选（§164 第四期），PDF 等文件、导入苹果健康、基因数据还要在网页版做。
+// 都放在弹出页里；上传报告在手机上拍照或从相册选（§164 第四期），导入 Zepp 选 ZIP；PDF 等文件、导入苹果健康、基因数据还要在网页版做。
+import * as DocumentPicker from "expo-document-picker";
 import * as Location from "expo-location";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { api } from "@/api/client";
@@ -183,7 +184,7 @@ function GearForm({ g, done }: { g: Gear; done: (r: Gear) => void }) {
 }
 
 // ---- 上传报告（同网页 uploadSheet）：手机上拍一页或从相册选一张，传到 /files/upload?file=true，后台识别指标 ----
-// 一次传一张：多页报告一页一页拍；PDF、Excel 等文件还是在网页版传（要选文件的组件，没装）。
+// 一次传一张：多页报告一页一页拍；PDF、Excel 等文件还是在网页版传（这里选文件的组件只接了 Zepp 导入）。
 export function ReportUpload() {
   const [msg, setMsg] = useState<Msg>(quiet);
   const [busy, setBusy] = useState(false);
@@ -222,7 +223,72 @@ export function ReportUpload() {
   );
 }
 
-// ---- 导入健康数据和化验单：上传报告（拍照）、随手记一条；导入苹果健康、基因、设备还在网页版 ----
+// ---- 导入 Zepp（同网页 healthImportSheet("zepp")）：选 Zepp 导出的 ZIP 传到 /iron/api/import/zepp，后台写入，这里隔两秒看一次做到哪 ----
+const ZEPP_MAX = 256 * 1024 * 1024; // 同服务端 zepp.MAX_UPLOAD
+type ImportJob = { id: string; state: "running" | "done" | "failed"; stage: string; records: number; added: number; workouts: number; conflicts: number; first: string; last: string; error: string };
+
+async function importZepp(file: DocumentPicker.DocumentPickerAsset, progress: (text: string) => void, signal: AbortSignal): Promise<string> {
+  const form = new FormData();
+  form.append("file", { uri: file.uri, name: file.name, type: "application/zip" } as unknown as Blob);
+  const path = "/iron/api/import/zepp";
+  const { job: started } = await api<{ job: ImportJob }>(path, { method: "POST", body: form },
+    (percent) => progress(`正在上传 ${percent}%`));
+  if (!started?.id) throw new Error("没能开始导入，请再试一次");
+  console.info("Zepp import started", started.id);
+  // 状态接口只返回最近一次任务，避免把其他设备的新任务当成这次导入。
+  const deadline = Date.now() + 600_000;
+  while (!signal.aborted && Date.now() < deadline) {
+    const { job } = await api<{ job: ImportJob | null }>(path, { signal });
+    if (job?.id !== started.id) throw new Error("找不到本次导入任务，请检查健康记录。");
+    if (job.state === "failed") throw new Error(job.error || "导入没有成功");
+    if (job.state === "done") {
+      if (!job.added && !job.workouts && !job.conflicts) return `导入完成：这 ${job.records} 条记录之前都导入过，没有重复写入。`;
+      return `导入完成（${job.first} 至 ${job.last}）：新增 ${job.added} 条读数、${job.workouts} 次运动。${job.conflicts ? `${job.conflicts} 条读数和原来的不一样，保留了原来的。` : ""}`;
+    }
+    progress(job.stage || "正在导入…");
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  throw new Error("等待结果超时，服务器可能仍在导入，请稍后查看健康记录。");
+}
+
+function ZeppUpload() {
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  const [msg, setMsg] = useState<Msg>(quiet);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setMsg(quiet);
+    let file: DocumentPicker.DocumentPickerAsset | undefined;
+    try {
+      const got = await DocumentPicker.getDocumentAsync({ type: ["application/zip", "application/x-zip-compressed"] });
+      file = got.canceled ? undefined : got.assets[0];
+    } catch {
+      return setMsg({ tone: "error", text: "没能打开文件选择，请再试一次。" });
+    }
+    if (!file) return;
+    if ((file.size ?? 0) > ZEPP_MAX) return setMsg({ tone: "error", text: `文件太大了（${sizeText(file.size ?? 0)}），上限 256 MB，请在 Zepp 里分段导出。` });
+    setBusy(true);
+    const progress = (text: string) => setMsg({ tone: "muted", text });
+    progress("正在上传…");
+    active.current = new AbortController();
+    try {
+      setMsg({ tone: "ok", text: await importZepp(file, progress, active.current.signal) });
+    } catch (e) {
+      setMsg({ tone: "error", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button title={busy ? "导入中…" : "选择 Zepp 导出的 ZIP"} onPress={go} disabled={busy} />
+      <Note tone={msg.tone}>{msg.text}</Note>
+      <Caption>选 Zepp 导出的数据压缩包（ZIP，不用解压，最大 256 MB）。导入步数、活动消耗、睡眠、静息心率、心率变异性、体重、体脂和运动摘要；已有的记录不覆盖，不导入 GPS 轨迹。只进你自己的记录。</Caption>
+    </>
+  );
+}
+
+// ---- 导入健康数据和化验单：上传报告（拍照）、随手记一条、导入 Zepp；导入苹果健康、基因、设备还在网页版 ----
 const KIND_NAMES: Record<string, string> = { symptom: "症状", condition: "病情", note: "笔记", measurement: "读数", medication: "用药" };
 type JournalEntry = { id: string | number; text: string; kind: string; display?: string };
 type Journal = { days?: { date: string; entries: JournalEntry[] }[] };
@@ -242,6 +308,8 @@ export function ImportBox() {
       <ReportUpload />
       <Sub>随手记一条</Sub>
       <JournalBox />
+      <Sub>导入 Zepp</Sub>
+      <ZeppUpload />
     </>
   );
 }

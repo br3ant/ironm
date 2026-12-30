@@ -227,3 +227,26 @@ APT_MIRROR=mirrors.aliyun.com
 - 早先的版本用公开的默认密钥加密数据库里的聊天、计划、记忆、模型密钥，更新后第一次启动会自动换成随机生成的一把。**换过之后旧版本打不开这些内容**；真要退回去：先把代码换回旧版本，再用更新前的备份恢复，最后一行改成 `docker compose up -d --build`（不加 `--build` 跑的还是新版本，会把恢复的数据又换一遍密钥）。那些更新前的备份用默认密钥就能打开，不用了就删掉。
 - 和用脚本跑一样：只有这台电脑自己能打开；问的话和照片会发给你自己填的模型服务商。
 - 用脚本跑过的，那边的账号和数据不会搬过来，要重新注册。
+
+## 自己打包安卓 App（可选）
+
+[官方发布页](https://github.com/thetahealth/ironm/releases/latest)的 v0.10.0 APK 固定连接官网。本分支构建的 IronM Private 支持用以下两种方式设置自建服务器地址。
+
+- **装好后改地址**：在登录页最底下点"服务器"，填自己的地址（只收 `https://` 开头的）。改了的只记在这台手机上。
+- **自己打包**：把地址写进包里，步骤在下面。
+
+两个办法都要求手机能访问到这个地址。照上面的方法启动时服务只听本机，手机连不上，要先自己解决（比如手机和电脑在同一个 Tailscale 网络里，再用 `tailscale serve` 给一个 https 地址）。
+
+打包用的是 `iron-m/app/`，先装好 Node、JDK 17 和 Android SDK（Platform 37.0 和 Build-Tools 37.0.0）：
+
+1. 在 `app/` 里跑 `npm ci`
+2. 在 `app/` 里建一个 `.env`，写一行 `EXPO_PUBLIC_API_BASE=https://你的地址`
+3. 设三个环境变量 `IRONM_KEYSTORE_FILE`、`IRONM_KEYSTORE_PASSWORD`、`IRONM_KEY_ALIAS`，指向你的签名密钥库（没有就先用 `keytool -genkeypair` 建一个）
+4. 在 `app/` 里跑 `npx expo prebuild --platform android --no-install`
+5. 进 `android/` 跑 `./gradlew assembleRelease`
+
+打好的在 `app/android/app/build/outputs/apk/release/`。
+
+- 签名密钥库要留好：以后要盖着旧版本装，得用同一个。
+- 首次生成工程时未指定密钥库，模板会使用调试签名。启用发布签名后，运行 Gradle 时也要保留这三个环境变量。
+- 下载慢或超时：Gradle 发行包可以从国内镜像下（校验值用 `downloads.gradle.org` 上同名的 `.sha256` 文件对），Maven 依赖可以用 `--init-script` 把仓库换成国内镜像，原仓库留在后面回退。

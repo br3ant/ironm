@@ -6,6 +6,8 @@ import { StyleSheet, View } from "react-native";
 
 import { mailReady, sendCode, signInWith } from "@/api/auth";
 import { useSession } from "@/auth/session";
+import { apiBase, setApiBase } from "@/config";
+import { writeLocal } from "@/lib/local-store";
 import { Button, Field, LinkButton, Note, Panel, PixelText, Screen, Seg, T } from "@/ui/pixel";
 import { color } from "@/ui/theme";
 
@@ -17,6 +19,8 @@ export default function Login() {
   const { ready, token, signIn } = useSession();
   const [mode, setMode] = useState<Mode>("login");
   const [mail, setMail] = useState<boolean | null>(null);
+  const [editing, setEditing] = useState(false); // 正在改服务器地址
+  const [server, setServer] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
@@ -69,12 +73,26 @@ export default function Login() {
     }
   };
 
+  // 换服务器（自己部署的用）：只在这台设备上记着，账号是各服务器自己的，所以换了要用那边的账号登录
+  const saveServer = () => {
+    if (busy || sending) return;
+    if (!setApiBase(server)) return setMsg({ tone: "error", text: "服务器地址要以 https:// 开头，例如 https://example.com" });
+    setPassword("");
+    setAgain("");
+    setCode("");
+    void writeLocal("iron.server", apiBase());
+    setEditing(false);
+    setMsg({ tone: "muted", text: "已换成这个服务器，请用这个服务器上的账号登录。" });
+    mailReady().then(setMail);
+  };
+
   const submit = async () => {
     setMsg({ tone: "error", text: "" });
     const addr = email.trim();
     if (!addr.includes("@")) return setMsg({ tone: "error", text: "邮箱格式不对" });
     if (newPassword && password.length < 8) return setMsg({ tone: "error", text: "密码至少 8 位" });
     if (newPassword && password !== again) return setMsg({ tone: "error", text: "两次输的密码不一样" });
+    const origin = apiBase();
     setBusy(true);
     try {
       const got =
@@ -82,6 +100,7 @@ export default function Login() {
         : mode === "code" ? await signInWith("/email/verify", { email: addr, code: code.trim() })
         : await signInWith(mode === "register" ? "/password/register" : "/password/reset",
           mode === "register" && mail === false ? { email: addr, password } : { email: addr, code: code.trim(), password });
+      if (origin !== apiBase()) return;
       await signIn(got);
       router.replace(mode === "register" ? "/welcome" : "/");
     } catch (e) {
@@ -133,6 +152,14 @@ export default function Login() {
         {(mode === "login" || mode === "code") && mail !== false && <LinkButton title="忘记密码" onPress={() => go("reset")} />}
         {mode === "reset" && <LinkButton title="想起来了，去登录" onPress={() => go("login")} />}
       </View>
+      {editing ? (
+        <View style={s.row}>
+          <Field style={s.flex} placeholder="https://…" value={server} onChangeText={setServer} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+          <Button kind="wood" small title="保存" onPress={saveServer} disabled={busy || sending} />
+        </View>
+      ) : (
+        <LinkButton title={`服务器：${apiBase().replace(/^https:\/\//, "")}`} onPress={() => { setMsg({ tone: "error", text: "" }); setEditing(true); }} />
+      )}
     </Screen>
   );
 }

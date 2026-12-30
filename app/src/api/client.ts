@@ -2,7 +2,7 @@
 // 失败一律变成 ApiError，说明能直接显示给用户，不带凭证和用户填的内容。
 // 428：要用模型的功能，这个人还没在「我 → 模型和 API」填自己的模型（spec §167 每个人用自己的模型），
 // 单独一类 no_model，页面据此多给一个"去填模型"。
-import { API_BASE } from "@/config";
+import { apiBase } from "@/config";
 
 export type ApiErrorKind = "network" | "unauthorized" | "invalid" | "server" | "no_model";
 
@@ -40,7 +40,23 @@ export function setFetcher(next: Fetcher): void {
   fetcher = next;
 }
 
-export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+// Android 上用 XHR 默认的文本响应上传文件，避免 fetch 读取响应失败后重复提交。
+function upload(url: string, headers: Record<string, string>, form: FormData, progress: (percent: number) => void): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.timeout = 300_000;
+    for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
+    xhr.upload.onprogress = ({ loaded, total }) => {
+      if (total > 0) progress(Math.floor(loaded * 100 / total));
+    };
+    xhr.onerror = xhr.ontimeout = xhr.onabort = () => reject(new ApiError("network", NETWORK));
+    xhr.onload = () => resolve(new Response(xhr.responseText, { status: xhr.status }));
+    xhr.send(form);
+  });
+}
+
+export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}, onUpload?: (percent: number) => void): Promise<T> {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
   const token = hooks.token();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -51,7 +67,10 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   }
   let res: Response;
   try {
-    res = await fetcher(`${API_BASE}${path}`, { ...init, headers, body });
+    const url = `${apiBase()}${path}`;
+    res = onUpload && init.method === "POST" && body instanceof FormData
+      ? await upload(url, headers, body, onUpload)
+      : await fetcher(url, { ...init, headers, body });
   } catch {
     throw new ApiError("network", NETWORK);
   }

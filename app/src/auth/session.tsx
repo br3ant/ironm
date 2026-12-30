@@ -5,6 +5,8 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { Platform } from "react-native";
 
 import { configureApi } from "@/api/client";
+import { apiBase, setApiBase } from "@/config";
+import { readLocal } from "@/lib/local-store";
 import { clearReminders } from "@/lib/notify";
 
 const KEY = "iron.token";
@@ -47,7 +49,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (next: string) => {
     current.current = next;
     setToken(next);
-    await store.set(next);
+    // 地址和令牌一起保存，服务器设置写入失败时也不能把令牌发往其他地址。
+    await store.set(`${apiBase()}\n${next}`);
   }, []);
   const signOut = useCallback(async () => {
     current.current = "";
@@ -59,7 +62,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     configureApi({ token: () => current.current, onUnauthorized: () => void signOut() });
-    store.get().then((saved) => {
+    // 先读回登录页换过的服务器，再放行页面：不然头几个请求会发到默认地址
+    readLocal("iron.server").then((server) => {
+      if (server) setApiBase(server);
+      return store.get();
+    }).then((value) => {
+      const prefix = `${apiBase()}\n`;
+      const saved = value.startsWith(prefix) ? value.slice(prefix.length) : "";
       current.current = saved;
       setToken(saved);
       setReady(true);
