@@ -1,6 +1,7 @@
 // 我（同网页 me，spec §140、§141、§146、§153；§176 照网页 §175）：资料卡、我的目标、设置分四组带图标（训练 / 数据 / 账号与模型 / 账号与隐私 §180），退出登录放最下面。
 // 记忆不上页面，设置里一行"IronM 记得的事"能看能删。
 // 别处报"还没填模型"时带着 open=model 进来，直接打开"模型和 API"（spec §167）。
+import Constants from "expo-constants";
 import { router, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -77,6 +78,7 @@ export default function Me() {
           router.replace("/login");
         }}
       />
+      <T muted>{`应用版本 ${Constants.expoConfig?.version} (${Constants.expoConfig?.android?.versionCode})`}</T>
       <Sheet visible={open !== null} title={open ? TITLES[open] : ""} onClose={close}>
         {open === "memory" ? <MemoryBox /> : null}
         {open === "gear" ? <GearBox close={close} /> : null}

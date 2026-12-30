@@ -242,10 +242,10 @@ APT_MIRROR=mirrors.aliyun.com
 1. 在 `app/` 里跑 `npm ci`
 2. 在 `app/` 里建一个 `.env`，写一行 `EXPO_PUBLIC_API_BASE=https://你的地址`
 3. 设三个环境变量 `IRONM_KEYSTORE_FILE`、`IRONM_KEYSTORE_PASSWORD`、`IRONM_KEY_ALIAS`，指向你的签名密钥库（没有就先用 `keytool -genkeypair` 建一个）
-4. 在 `app/` 里跑 `npx expo prebuild --platform android --no-install`
-5. 进 `android/` 跑 `./gradlew assembleRelease`
+4. 设置 `ANDROID_HOME` 指向 Android SDK。如需 Gradle 镜像，设置 `IRONM_GRADLE_INIT` 指向本地初始化脚本的绝对路径。
+5. 在 `app/` 里运行 `node release-android.cjs <已有的输出目录>`，生成带版本号的 ARM64 APK。
 
-打好的在 `app/android/app/build/outputs/apk/release/`。
+每次发布脚本都会将 `app.json` 的版本号末位和 `android.versionCode` 各加 1，并核对 APK 内的版本。发布后保留并提交 `app.json` 的版本变更。手机上可在「我」页底部查看版本。直接运行 Gradle 不会递增版本号。
 
 - 签名密钥库要留好：以后要盖着旧版本装，得用同一个。
 - 首次生成工程时未指定密钥库，模板会使用调试签名。启用发布签名后，运行 Gradle 时也要保留这三个环境变量。
