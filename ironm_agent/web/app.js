@@ -231,8 +231,8 @@ function section(title, action, ...body) {
 }
 // 示意照片的署名收成页面底部一行「照片来源」，点开再列作者（12-22 页面检查）
 function photoCredits(used) {
-  return used.length ? h("details", { class: "pv-credit" }, h("summary", {}, "照片来源"),
-    used.map((im, i) => [i ? "、" : "", im.page ? h("a", { href: im.page, target: "_blank", rel: "noopener" }, im.author) : im.author])) : null;
+  return used.length ? h("details", { class: "pv-credit" }, h("summary", {}, "图片来源"),
+    [...new Map(used.map((im) => [im.page || im.author, im])).values()].map((im, i) => [i ? "、" : "", im.page ? h("a", { href: im.page, target: "_blank", rel: "noopener" }, im.author) : im.author])) : null;
 }
 function more(label, href) { return h("a", { href }, label, icon("chevron", "xs")); }
 function chip(text, tone = "") { return text ? h("span", { class: `chip ${tone}` }, text) : null; }
@@ -1057,7 +1057,7 @@ async function atlas(view, sub, rest) {
     await checkLive();
     barHot();  // 今日热搜，点开进排行榜（§161）
     view.append(h("nav", { class: "doors", "aria-label": "图鉴" }, DOORS.map(([id, name, tip, to]) =>
-      h("a", { class: `door d-${id}`, href: to, style: `background-image:url(/iron/door-${id}-v1.webp)` }, h("b", {}, name), h("small", {}, tip)))),
+      h("a", { class: `door d-${id}`, href: to, style: `background-image:url(/iron/door-${id}-v2.webp)` }, h("b", {}, name), h("small", {}, tip)))),
       h("div", { class: "card hb-list" },
         h("button", { class: "hb-move", type: "button", onclick: () => startLive({ free: true }) }, h("span", { class: "hb-im ic" }, icon("dumbbell", "sm")), h("span", { class: "hb-tx" }, h("b", {}, liveNow ? "接着练" : "自由训练"), h("small", {}, "不按计划，想练什么加什么")), icon("chevron", "xs")),
         h("a", { class: "hb-move", href: "#atlas/plans" }, h("span", { class: "hb-im ic" }, icon("clapper", "sm")), h("span", { class: "hb-tx" }, h("b", {}, "跟着博主练"), h("small", {}, "传一段视频，整理成方案")), icon("chevron", "xs"))));
@@ -1097,10 +1097,10 @@ function pkRound(x, d) {
 const pkLaps = (x, d) => { const names = pkWeeks(x, d), kinds = new Set(names).size; return kinds && names.length % kinds === 0 ? `一周轮 ${names.length / kinds} 遍` : ""; };
 const pkWho = (x) => (x.people[0] === "成年人" ? x.levels.join("、") : x.people.join("、"));
 async function plansAtlas(view) {
-  const [r, lib] = await Promise.all([api("/iron/api/plan-library"), exercises().catch(() => null)]);
+  const [r, lib, photos] = await Promise.all([api("/iron/api/plan-library"), exercises().catch(() => null), api("/iron/api/train-images").catch(() => null)]);
   const plans = [...r.plans].sort((a, b) => (b.blogger ? 1 : 0) - (a.blogger ? 1 : 0));  // 博主方案排前面，其余照原来的顺序
   const box = h("div", { class: "plan-lib pk-list" });
-  const draw = () => box.replaceChildren(...(pkState.all ? plans : plans.slice(0, PK_FIRST)).map((x) => pkCard(x, lib, draw)),
+  const draw = () => box.replaceChildren(...(pkState.all ? plans : plans.slice(0, PK_FIRST)).map((x) => pkCard(x, lib, draw, photos?.images?.[`plan:${x.id}`]?.url)),
     plans.length > PK_FIRST ? h("button", { class: "av-more", type: "button", onclick: () => { pkState.all = !pkState.all; draw(); } }, pkState.all ? "收起" : `看全部 ${plans.length} 份方案`) : null);
   draw();
   view.append(videoTextBlock(),
@@ -1108,14 +1108,15 @@ async function plansAtlas(view) {
     h("p", { class: "pk-note" }, "色块是一周练的几次，按顺序轮，不分周几。"),
     box,
     h("p", { class: "caption" }, "方案库由 IronM 整理，排计划时按你的器械和伤病换成合适的动作。想看大家怎么评，去首页最上面的排行榜。"),
+    ...(plans.some((x) => photos?.images?.[`plan:${x.id}`]) ? [h("p", { class: "caption" }, "人物图由 AI 生成。")] : []),
     myPlansBlock());
 }
-function pkCard(x, lib, redraw) {
+function pkCard(x, lib, redraw, pic) {
   const d = x.days.includes(pkState.days[x.id]) ? pkState.days[x.id] : x.days[0];
   const kinds = [...new Set(pkWeeks(x, d))];
   const tap = (fn) => (e) => { e.stopPropagation(); fn(); };
   return pressable(h("div", { class: "card pk-card", "aria-label": `${x.name}，点开看每次练什么` },
-    h("div", { class: "pk-top" }, h("b", {}, x.name), x.blogger ? chip(`博主方案 · ${x.blogger}`, "pk-blog") : null),
+    h("div", { class: "pk-top" }, pic ? h("img", { class: "pk-pic", src: pic, alt: "", loading: "lazy" }) : null, h("b", {}, x.name), x.blogger ? chip(`博主方案 · ${x.blogger}`, "pk-blog") : null),
     h("dl", { class: "pk-facts" }, h("dt", {}, "适合"), h("dd", {}, pkWho(x)), h("dt", {}, "目标"), h("dd", {}, x.goals.join("、"))),
     h("p", { class: "pk-meta" }, icon("timer", "xs"), `每次 ${x.minutes[0]}–${x.minutes[1]} 分钟`, icon("hexhome", "xs"), x.place),
     h("div", { class: "pk-dayrow" }, h("span", {}, "每周"),
@@ -3346,7 +3347,7 @@ function avCover(lib, pics, part) {
 }
 function avCoverImg(c) {
   const st = c.pos ? `object-position:${c.pos}${c.s ? `;transform:scale(${c.s});transform-origin:${c.o}` : ""}` : null;
-  return h("img", { src: c.url, alt: "", loading: "lazy", style: st, title: c.credit ? `照片：${c.credit.author}，${c.credit.license}` : null });
+  return h("img", { src: c.url, alt: "", loading: "lazy", style: st, title: c.credit ? `照片：${[c.credit.author, c.credit.license].filter(Boolean).join("，")}` : null });
 }
 // 一排能横滑的部位卡：部位名和"N 个动作"，选中的描边写"正在看"
 function avStrip(lib, pics, byPart, sel, pick) {
@@ -3498,7 +3499,7 @@ async function shrinkPhoto(file) {
   } catch { return file; }
 }
 
-// 饮食账单（§251，取代 §125、§248 的布局）：余额 → 今天吃的（右边拍照、记一顿、改计划三个按钮；下面常吃的一排）→ 一条时间线；
+// 饮食账单（§251，取代 §125、§248 的布局）：余额 → 今天吃的（底下一个「拍一顿」；下面常吃的一排）→ 一条时间线；
 // 记一顿从底下拉出（§248 的那张表），改计划是一页（#home/eat-plan）
 async function food(view) {
   const [day, m] = await Promise.all([api("/iron/api/meals"), metrics().then(byKey).catch(() => ({}))]);
@@ -3520,10 +3521,9 @@ async function food(view) {
       onclick: async () => { const k = mealKindNow(); try { redraw(await api("/iron/api/meals/usual", { method: "POST", body: JSON.stringify({ id: u.id, kind: k }) })); flash(`记下了：${k} · ${u.name}`); } catch (err) { flash(err.message); } } },
       foodTile(u.name, u.image, "", "sm"), h("span", {}, u.name), h("small", { class: "num" }, String(Math.round(u.kcal))))));
   }).catch(() => {});
-  // 记一顿的两个按钮停在底栏上面（§434，和 App 一样）
-  const acts = h("div", { class: "dock" },
-    h("button", { class: "btn", type: "button", onclick: () => record({ camera: true }) }, icon("camera", "sm"), "拍一顿"),
-    h("button", { class: "btn ghost", type: "button", onclick: () => record() }, "手动记"));
+  // 只有一个按钮，停在底栏上面；手动记在里面（§555，和 App 一样）
+  const acts = h("div", { class: "dock one" },
+    h("button", { class: "btn", type: "button", onclick: () => record() }, icon("camera", "sm"), "拍一顿"));
   view.append(budget, dietReviewLine(),
     h("div", { class: "dz-head" }, h("h2", {}, "今天吃的"), h("a", { class: "link", href: "#home/eat-plan" }, "饮食计划")),
     usual, line, acts);
@@ -4324,7 +4324,7 @@ function foodTile(name, image, cat = "", size = "") {
 function imageCredit(image) {
   if (!image?.url) return null;
   return h("p", { class: "caption img-credit" }, "图：", image.page ? h("a", { href: image.page, target: "_blank", rel: "noopener" }, image.author || "Wikimedia Commons") : image.author,
-    ` · ${image.license}`);
+    image.license ? ` · ${image.license}` : null);
 }
 
 
@@ -4335,6 +4335,7 @@ const mealLine = (f) => ({ name: f.name, grams: Math.round(f.grams), oil: f.oil 
   k100: f.grams ? (f.macros.kcal / f.grams) * 100 : 0, unit: f.unit || "", unit_g: f.unit_g || 0, how: f.how || "", box: f.box || null,
   m100: f.grams ? { p: (f.macros.protein_g / f.grams) * 100, c: (f.macros.carbs_g / f.grams) * 100, f: (f.macros.fat_g / f.grams) * 100 } : null });
 const canPortion = (x) => x.unit_g > 0 && x.unit !== "克";
+const inPortion = (x) => (x.how === "按份" || x.how === "自填") && canPortion(x);  // 自填（§555）：他自己写的一份多少千卡，没有克数
 // 切回按份：落到最近一档，论个的落到最近的半个
 function snapPortion(x) {
   const r = x.grams / x.unit_g;
@@ -4345,8 +4346,9 @@ function snapPortion(x) {
 
 // 记一顿、替换（§533，照片当界面，取代 §248 的长表单）：上面照片、菜名贴在菜上，下面今天还能吃多少；点哪样改哪样。
 // 选完照片就认；没照片的那顿一样一条；替换直接打开原来那顿，记下后替掉它（原来那条留底）
+// st.hand（§555）：取景框下面点了「手动记」：写一句、搜食物库、自己填，都加进这一顿，后加的接在后面
 function mealForm(getDay, redraw) {
-  const st = { photo: null, old: null, kind: mealKindNow(), lines: [], whole: null, est: null, replacing: null, sel: null, sure: new Set(), busy: false, panel: "" };
+  const st = { hand: false, photo: null, old: null, kind: mealKindNow(), lines: [], whole: null, est: null, replacing: null, sel: null, sure: new Set(), busy: false, panel: "", said: "" };
   let url = "", turn = 0, when = timePick();
   const file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr-only", "aria-label": "传一张照片" });
   const stage = h("div", { class: "mf-stage" });
@@ -4362,10 +4364,10 @@ function mealForm(getDay, redraw) {
   const on = () => st.lines.filter((x) => !x.off);
   const kcal = () => (st.whole ? st.whole.kcal : on().reduce((a, x) => a + (x.k100 * x.grams) / 100, 0));
   const has = () => !!(st.whole || st.lines.length);
-  const guess = (x) => x.est100 && !st.sure.has(x);
+  const guess = (x) => x.est100 && x.how !== "自填" && !st.sure.has(x);
   const amount = (x) => {
     if (x.off) return "没吃";
-    if (!(x.how === "按份" && canPortion(x))) return `${x.grams} 克`;
+    if (!inPortion(x)) return `${x.grams} 克`;
     const r = x.grams / x.unit_g;
     if (COUNTED.has(x.unit)) return r === 0.5 ? `半${x.unit}` : `${+r.toFixed(1)} ${x.unit}`;
     const u = x.unit === "碗" || x.unit === "盘" ? x.unit : "份", i = TIER_K.findIndex((k) => Math.abs(k - r) < 0.05);
@@ -4377,8 +4379,8 @@ function mealForm(getDay, redraw) {
 
   // 改一样的分量（§360 的两种记法）：按份点选、按个加减、自己填克数
   const editor = (x) => {
-    const byPortion = x.how === "按份" && canPortion(x);
-    const mode = canPortion(x) ? h("button", { class: "link mr-mode", type: "button",
+    const byPortion = inPortion(x);
+    const mode = canPortion(x) && x.how !== "自填" ? h("button", { class: "link mr-mode", type: "button",
       onclick: () => { if (byPortion) x.how = "称重"; else snapPortion(x); draw(); } }, byPortion ? "填克数" : "按份") : null;
     const kcalOf = (g) => Math.round((x.k100 * g) / 100);
     const step = (less, mid, more, a, b) => h("div", { class: "mf-step" },
@@ -4442,7 +4444,7 @@ function mealForm(getDay, redraw) {
     }
   };
   const drawStage = () => {
-    const bare = !url && (has() || !!st.replacing);
+    const bare = !url && (st.hand || has() || !!st.replacing);
     stage.classList.toggle("bare", bare);
     stage.classList.toggle("free", !url && !bare);
     if (bare) { stage.replaceChildren(); return; }
@@ -4503,6 +4505,13 @@ function mealForm(getDay, redraw) {
   // 加一样：在食物库和我的食物里搜（不认也能直接加着记）
   const q = h("input", { type: "search", class: "mf-note", placeholder: "加一样：搜米饭、鸡蛋…", "aria-label": "加一样" });
   const hits = h("div", { class: "fl-hits" });
+  const addFood = (f) => {
+    const p = f.per100;
+    const x = { name: f.name, grams: Math.round(f.unit_g), oil: "正常", food_id: f.id, est100: null, k100: p.kcal, m100: { p: p.protein_g || 0, c: p.carbs_g || 0, f: p.fat_g || 0 },
+      unit: f.unit || "", unit_g: f.unit_g || 0, how: f.unit === "克" ? "" : "按份", box: null };
+    st.whole = null; st.lines.push(x);
+    q.value = ""; hits.replaceChildren(); st.panel = st.hand ? st.panel : ""; st.sel = x; tell(""); draw(); reveal();
+  };
   let timer = 0;
   q.addEventListener("input", () => {
     clearTimeout(timer);
@@ -4510,17 +4519,13 @@ function mealForm(getDay, redraw) {
       const s = q.value.trim();
       if (!s) { hits.replaceChildren(); return; }
       const r = await api(`/iron/api/foods?q=${encodeURIComponent(s)}`).catch(() => ({ foods: [] }));
-      hits.replaceChildren(...(r.foods.length ? r.foods.slice(0, 6).map((f) => h("button", { class: "fl-hit", type: "button", onclick: () => {
-        const p = f.per100;
-        const x = { name: f.name, grams: Math.round(f.unit_g), oil: "正常", food_id: f.id, est100: null, k100: p.kcal, m100: { p: p.protein_g || 0, c: p.carbs_g || 0, f: p.fat_g || 0 },
-          unit: f.unit || "", unit_g: f.unit_g || 0, how: f.unit === "克" ? "" : "按份", box: null };
-        st.whole = null; st.lines.push(x);
-        q.value = ""; hits.replaceChildren(); st.panel = ""; st.sel = x; tell(""); draw(); reveal();
-      } }, h("span", { class: "fh-text" }, h("span", {}, f.name, f.mine ? h("em", { class: "mine-tag" }, "我的") : null), h("small", { class: "muted" }, `${f.per100.kcal} 千卡 / 100 克`))))
-        : [h("p", { class: "caption" }, "库里没找到，换个叫法试试")]));
+      if (q.value.trim() !== s) return;
+      hits.replaceChildren(...(r.foods.length ? r.foods.slice(0, 6).map((f) => h("button", { class: "fl-hit", type: "button", onclick: () => addFood(f) }, h("span", { class: "fh-text" }, h("span", {}, f.name, f.mine ? h("em", { class: "mine-tag" }, "我的") : null), h("small", { class: "muted" }, `${f.per100.kcal} 千卡 / 100 克`))))
+        : [h("p", { class: "caption" }, st.hand ? "库里没找到，换个叫法，或者自己填" : "库里没找到，换个叫法试试")]));
     }, 200);
   });
 
+  // 手动记里写的一句：认出来的接在已经加好的后面
   const look = async () => {
     const said = note.value.trim(), photo = st.photo || st.old;
     if (!said && !photo) { tell("说一句吃了什么，或者拍一张", true); return; }
@@ -4533,7 +4538,10 @@ function mealForm(getDay, redraw) {
     try {
       const { meal: est } = await send("/iron/api/meals/estimate", form);
       if (mine !== turn) return;
-      st.est = est; st.lines = (est.foods || []).map(mealLine); st.whole = st.lines.length ? null : est.macros; st.sure = new Set();
+      const got = (est.foods || []).map(mealLine), kept = st.hand ? st.lines : [];
+      if (kept.length && !got.length) throw new Error("这句没分出一样样的，换个说法试试");
+      st.est = kept.length ? null : est; st.lines = [...kept, ...got]; st.whole = st.lines.length ? null : est.macros;
+      if (st.hand) { st.said = [st.said, said].filter(Boolean).join("，").slice(0, 120); note.value = ""; } else st.sure = new Set();
       tell("");
     } catch (err) {
       if (mine !== turn) return;
@@ -4543,16 +4551,42 @@ function mealForm(getDay, redraw) {
     st.busy = false; draw();
   };
   const sayRow = h("form", { class: "mf-say", onsubmit: (e) => { e.preventDefault(); note.blur(); look(); } }, icon("edit", "sm"), note, h("button", { class: "mf-go", type: "submit" }, "认一下"));
-  const panes = { say: () => [sayRow], add: () => [h("div", { class: "mf-say" }, icon("search", "sm"), q), hits],
+  // 自己填（§555）：一份多少千卡，按他填的记；没填热量、填了三样营养的，按营养算
+  const own = { name: h("input", { type: "text", class: "mf-own-name", maxlength: "20", placeholder: "吃的什么", "aria-label": "吃的什么" }),
+    k: numIn("", 0, 5000, 1, "这一份多少千卡"), p: numIn("", 0, 400, 0.1, "蛋白质多少克"), c: numIn("", 0, 800, 0.1, "碳水多少克"), f: numIn("", 0, 400, 0.1, "脂肪多少克") };
+  const ownForm = h("form", { class: "mf-own", onsubmit: (e) => {
+    e.preventDefault();
+    const v = (x) => Math.max(0, Number(x.value) || 0), m = { p: v(own.p), c: v(own.c), f: v(own.f) }, name = own.name.value.trim();
+    const k = own.k.value !== "" ? v(own.k) : Math.round(m.p * 4 + m.c * 4 + m.f * 9);
+    if (!name) { tell("写一下吃的什么", true); own.name.focus(); return; }
+    if (!k) { tell("填一下这一份多少千卡", true); own.k.focus(); return; }
+    if (k > 5000 || m.p > 400 || m.c > 800 || m.f > 400) { tell("数太大了，看看是不是多打了一位", true); return; }
+    st.whole = null; st.panel = ""; st.sel = null; tell("");
+    st.lines.push({ name, grams: 100, oil: "正常", food_id: null, est100: { kcal: k, protein_g: m.p, carbs_g: m.c, fat_g: m.f }, k100: k, m100: m, unit: "份", unit_g: 100, how: "自填", box: null });
+    for (const x of Object.values(own)) x.value = "";
+    draw();
+  } }, own.name, h("div", {}, ...[["k", "千卡"], ["p", "蛋白质 克"], ["c", "碳水 克"], ["f", "脂肪 克"]].map(([k, w]) => h("label", {}, own[k], h("small", {}, w)))),
+    h("p", { class: "muted" }, "三样营养不知道可以空着"), h("button", { class: "btn ghost block", type: "submit" }, "加进这一顿"));
+  for (const x of [own.k, own.p, own.c, own.f]) x.placeholder = "0";
+  const panes = { say: () => [sayRow], fill: () => [ownForm], add: () => [h("div", { class: "mf-say" }, icon("search", "sm"), q), hits],
     when: () => [pills(MEAL_KINDS, st.kind, (v) => { st.kind = v; draw(); }), when.el] };
   const drawPanel = () => {
+    if (st.hand) {
+      ways.replaceChildren(...[["add", "search", "搜食物库"], ["fill", "edit", "自己填"]].map(([k, i, w]) => h("button", { type: "button", "aria-pressed": String(st.panel === k),
+        onclick: () => { open(k); if (st.panel === "add") q.focus(); if (st.panel === "fill") own.name.focus(); } }, icon(i, "sm"), w)),
+        ...(has() ? [] : [h("button", { type: "button", onclick: () => file.click() }, icon("camera", "sm"), "改成拍照")]));
+      sayRow.inert = ways.inert = st.busy;
+      panel.replaceChildren(...(st.panel ? [h("div", { class: "mf-open" }, ...panes[st.panel]())] : []));
+      return;
+    }
     const first = !has() && !st.busy;  // 还没有菜：说一句一直在
     const acts = has() && !st.busy && !st.sel ? h("div", { class: "mf-acts" },
       h("button", { type: "button", onclick: () => file.click() }, icon("camera", "sm"), url ? "重拍" : "拍一张"),
       h("button", { type: "button", "aria-pressed": String(st.panel === "say"), onclick: () => open("say") }, icon("edit", "sm"), "补一句"),
       h("button", { type: "button", "aria-pressed": String(st.panel === "add"), onclick: () => open("add") }, icon("plus", "sm"), "加一样")) : null;
-    const more = first ? h("div", { class: "mf-first" }, st.panel === "add" ? null : sayRow,
-      h("div", {}, url ? h("button", { class: "link", type: "button", onclick: () => file.click() }, "重拍") : null,
+    const more = first && !url ? h("button", { class: "btn ghost block mf-hand", type: "button", onclick: () => setHand(true) }, icon("edit", "sm"), "手动记")
+      : first ? h("div", { class: "mf-first" }, st.panel === "add" ? null : sayRow,
+      h("div", {}, h("button", { class: "link", type: "button", onclick: () => file.click() }, "重拍"),
         h("button", { class: "link", type: "button", onclick: () => { tell(""); open("add"); } }, st.panel === "add" ? "改成说一句" : "从食物库里选"))) : null;
     const now = st.panel && !(first && st.panel === "say") ? h("div", { class: "mf-open" }, ...panes[st.panel]()) : null;
     panel.replaceChildren(...[now, more, acts].filter(Boolean));
@@ -4563,9 +4597,9 @@ function mealForm(getDay, redraw) {
   };
   // 只换数字，不重画正在填的那一格
   const show = () => { drawStage(); drawBoard(); save.disabled = !has() || (!st.whole && !on().length); };
+  const drawUsual = () => { usual.hidden = !usual.childElementCount || !!url || has() || !!st.replacing || (st.hand && (st.busy || !!st.panel)); };
   const draw = () => {
-    drawWhen(); show(); drawList(); drawPanel();
-    usual.hidden = !usual.childElementCount || !!url || has() || !!st.replacing;
+    drawWhen(); show(); drawList(); drawPanel(); drawUsual();
     save.hidden = !has() || st.busy;
   };
   const setUrl = (blob) => { if (url) URL.revokeObjectURL(url); url = blob ? URL.createObjectURL(blob) : ""; };
@@ -4576,6 +4610,7 @@ function mealForm(getDay, redraw) {
     const p = await shrinkPhoto(f);
     if (p.size > 5 * MB) { tell("照片太大了，换一张试试", true); return; }
     st.photo = p; st.lines.forEach((x) => { x.box = null; });  // 换了照片，原来的位置不算数
+    if (st.hand) setHand(false);
     setUrl(p); look();
   });
   const save = h("button", { class: "btn block mf-save", type: "button", disabled: true, onclick: async () => {
@@ -4587,7 +4622,7 @@ function mealForm(getDay, redraw) {
       foods: lines.map((x) => ({ name: x.name, grams: x.grams, oil: x.oil, food_id: x.food_id, est100: x.est100, how: x.how, unit: x.unit, unit_g: x.unit_g, box: x.box })),
       macros: st.whole };
     const form = new FormData();
-    form.append("meal", JSON.stringify(meal)); form.append("kind", st.kind); form.append("said", note.value.trim()); form.append("at", at);
+    form.append("meal", JSON.stringify(meal)); form.append("kind", st.kind); form.append("said", st.said || note.value.trim()); form.append("at", at);
     if (st.replacing) form.append("replaces", st.replacing.id);
     if (st.photo) form.append("photo", st.photo, "meal.jpg");
     save.disabled = true; tell("正在记下…");
@@ -4612,31 +4647,52 @@ function mealForm(getDay, redraw) {
     if (x.has_photo) fetch(`/iron/api/meals/${x.id}/photo`, { headers: { Authorization: `Bearer ${store.get()}` } })
       .then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b && !st.photo) { st.old = b; setUrl(b); draw(); } }).catch(() => {});
   };
-  api("/iron/api/meals/usual").then((r) => {  // 常吃的：点一下按选好的这一餐记下
-    if (!r.usual?.length) return;
-    usual.replaceChildren(h("h3", {}, "常吃的，点一下就记"), h("div", {}, ...r.usual.slice(0, 8).map((u) => h("button", { type: "button", onclick: async (e) => {
+  // 常吃的两处都有；我加的只在手动记里
+  let often = [], mine = null;
+  const fillUsual = () => {
+    const added = st.hand ? mine || [] : [];
+    usual.replaceChildren(...(often.length ? [h("h3", {}, "常吃的，点一下就记"), h("div", {}, ...often)] : []),
+      ...(added.length ? [h("h3", {}, "我加的"), h("div", {}, ...added)] : []),
+      ...(st.hand && mine && !often.length && !added.length ? [h("p", { class: "muted" }, "记过三次的会排在这里，点一下就能记")] : []));
+    draw();
+  };
+  const find = h("div", { class: "mf-by-hand" }), ways = h("div", { class: "mf-acts" }), pane = h("div", { class: "mf-pane" });
+  const setHand = (v) => {
+    st.hand = v; st.panel = ""; st.sel = null; tell("");
+    q.value = ""; hits.replaceChildren();
+    find.replaceChildren(...(v ? [sayRow, ways] : []));
+    pane.replaceChildren(...(v ? [find, panel, msg, board, list, usual, save] : [board, list, usual, msg, panel, save]));
+    box.classList.toggle("hand", v);
+    fillUsual();
+    if (v && !mine) api("/iron/api/mine/foods").catch(() => ({})).then((m) => {
+      mine = (m.items || []).map((f) => h("button", { type: "button", onclick: () => addFood(f) },
+        foodTile(f.name, null, "", "sm"), h("span", {}, f.name), h("b", {}, String(Math.round((f.per100.kcal * f.unit_g) / 100)))));
+      fillUsual();
+    });
+  };
+  api("/iron/api/meals/usual").then((r) => {
+    often = (r.usual || []).slice(0, 8).map((u) => h("button", { type: "button", onclick: async (e) => {  // 点一下按选好的这一餐记下
       const at = when.read();
       if (!at) { tell("只能选今天、不晚于现在的时间", true); return; }
       const btn = e.currentTarget; btn.disabled = true;
       try { redraw(await api("/iron/api/meals/usual", { method: "POST", body: JSON.stringify({ id: u.id, kind: st.kind, at }) })); flash(`记下了：${st.kind} · ${u.name}`); }
       catch (err) { tell(err.message, true); btn.disabled = false; }
-    } }, foodTile(u.name, u.image, "", "sm"), h("span", {}, u.name), h("b", {}, String(Math.round(u.kcal)))))));
-    draw();
+    } }, foodTile(u.name, u.image, "", "sm"), h("span", {}, u.name), h("b", {}, String(Math.round(u.kcal)))));
+    fillUsual();
   }).catch(() => {});
   when.el.addEventListener("input", drawWhen);
-  const box = h("div", { class: "meal-form" }, file, stage, slot, h("div", { class: "mf-pane" }, board, list, usual, msg, panel, save));
-  draw();
-  return { el: box, load, place, setKind: (k) => { st.kind = k; draw(); }, pick: () => file.click() };
+  const box = h("div", { class: "meal-form" }, file, stage, slot, pane);
+  setHand(false);
+  return { el: box, load, place, setKind: (k) => { st.kind = k; draw(); } };
 }
 
-// 记一顿整屏打开（§533）：替换时带着那一顿；"吃了别的"选好那一餐；相机直接选照片。记下后收起、页面刷新
-function openMealForm(redraw, { replace = null, kind = null, camera = false, day = () => null } = {}) {
+// 记一顿整屏打开（§533）：替换时带着那一顿；"吃了别的"选好那一餐。先看到取景框，不自动弹选照片，手动记在它下面（§555）。记下后收起、页面刷新
+function openMealForm(redraw, { replace = null, kind = null, day = () => null } = {}) {
   const form = mealForm(day, (d) => { closeSheet(); redraw(d); });
   openSheet(replace ? `替换${replace.kind}` : "记一顿", form.el);
   form.el.closest(".sheet").classList.add("mf-sheet");
   if (replace) form.load(replace);
   else if (kind) form.setKind(kind);
-  if (camera) form.pick();
   const fit = () => (form.el.isConnected ? form.place() : removeEventListener("resize", fit));
   addEventListener("resize", fit);
 }
@@ -4680,7 +4736,7 @@ const minutesOf = (t) => { const [a, b] = String(t || "").split(":").map(Number)
 function todayPlan(d, redraw, plan, record) {
   const eaten = [...d.meals].sort((a, b) => minutesOf(mealTime(a)) - minutesOf(mealTime(b)));
   const todo = planTodo(d, plan);
-  const chips = (foods) => (foods?.length ? h("div", { class: "dz-chips" }, foods.map((f) => h("span", { class: "num" }, `${f.name} ${Math.round(f.grams)}g`))) : null);
+  const chips = (foods) => (foods?.length ? h("div", { class: "dz-chips" }, foods.map((f) => h("span", { class: "num" }, `${f.name} ${f.how === "自填" && f.unit_g ? `${+(f.grams / f.unit_g).toFixed(1)} 份` : `${Math.round(f.grams)}g`}`))) : null);
   const plate = (x) => {
     const box = h("span", { class: "dz-plate" });
     if (x.has_photo) authedImg(`/iron/api/meals/${x.id}/photo`, box, "");
@@ -6120,7 +6176,7 @@ async function rankItem(view, board, key) {
         : x.tag ? h("p", { class: "rb-dtag" }, h("em", { class: "rk-kind" }, x.tag)) : null,
       x.desc ? h("p", { class: "rb-ddesc" }, x.desc) : null,
       x.credit ? h("p", { class: "rb-credit" }, "图：", x.credit.page ? h("a", { href: x.credit.page, target: "_blank", rel: "noopener" }, x.credit.author || "Wikimedia Commons") : (x.credit.author || "Wikimedia Commons"),
-        ` · ${x.credit.license}`) : null,
+        x.credit.license ? ` · ${x.credit.license}` : null) : null,
       // 我的一票：五档各多少票的竖条（0 票也有底槽），下面是五个档位按钮；投过的亮着，点别的档改投
       h("section", { class: "rb-vote" },
         h("div", { class: "rb-vhead" }, h("b", {}, "我的一票", rbTier(names, x.mine)),

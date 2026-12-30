@@ -83,7 +83,7 @@ class FoodLine(BaseModel):
     # 按份记（§360）：一份叫什么、多少克，按份估的还是称过的；以前的记录没有
     unit: str = Field(default="", max_length=6)
     unit_g: float = Field(default=0, ge=0, le=3000)
-    how: Literal["", "按份", "称重"] = ""
+    how: Literal["", "按份", "称重", "自填"] = ""  # 自填（§555）：他自己写的一份多少千卡，没有克数
     box: list[int] | None = None  # 在照片里的位置 [左, 上, 右, 下]，按宽高的千分比（§466）；认的时候给，以前的记录没有
 
 
@@ -141,6 +141,8 @@ def sum_lines(lines: Sequence[FoodLine]) -> Macros:
 
 
 def line_text(x: FoodLine) -> str:
+    if x.how == "自填" and x.unit_g:
+        return f"{x.name} {round(x.grams / x.unit_g, 1):g} 份（自己填的热量）"
     return f"{x.name} {x.grams:g} 克" + (f"（{x.oil}）" if x.oil != "正常" else "")
 
 
@@ -179,8 +181,7 @@ def meal_image(meal: Meal) -> dict[str, Any] | None:
 def meal_from(kind: MealKind, name: str, lines: Sequence[FoodLine], **extra: Any) -> Meal:
     """按逐样食物拼一条记录：整餐营养是各样加起来。"""
     note = extra.pop("note", "")
-    if any(x.est100 is not None for x in lines):
-        guess = "、".join(x.name for x in lines if x.est100 is not None)
+    if guess := "、".join(x.name for x in lines if x.est100 is not None and x.how != "自填"):
         note = "；".join(s for s in (note, f"库里没有，按估算：{guess}") if s)
     return Meal(kind=kind, name=name[:40] or "这一餐", items=[line_text(x) for x in lines],
                 macros=sum_lines(lines), foods=list(lines), note=note[:120], **extra)  # fmt: skip

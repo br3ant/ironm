@@ -676,7 +676,7 @@ class ConfirmLine(BaseModel):
     oil: str = "正常"
     food_id: str | None = Field(default=None, max_length=40)
     est100: Macros | None = None
-    how: Literal["", "按份", "称重"] = ""  # 按份估的还是称过的（§360）
+    how: Literal["", "按份", "称重", "自填"] = ""  # 按份估的还是称过的（§360）
     unit: str = Field(default="", max_length=6)  # 库里没有的：一份叫什么、多少克（库里的按库）
     unit_g: float = Field(default=0, ge=0, le=3000)
     box: list[int] | None = None  # 在照片里的位置（§533）：留着，替换时菜名还贴在菜上

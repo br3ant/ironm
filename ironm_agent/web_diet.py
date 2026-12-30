@@ -166,6 +166,8 @@ async def edit_meal(
 
     def how(x: LineIn) -> str:  # 怎么记的（§360）：克数没改照旧，改了算称过的
         prev = had.get(x.name)
+        if prev is not None and prev.how == "自填":  # 没有克数可称（§555）
+            return "自填"
         return "" if prev is None or not prev.how else prev.how if abs(prev.grams - x.grams) < 0.5 else "称重"
 
     lines = []
@@ -502,7 +504,7 @@ async def log_diet_plan(
 
 @router.get("/iron/api/train-images")
 async def get_train_images(user_id: str = Depends(_verify())) -> dict[str, Any]:
-    """每个部位的训练照片和署名（§131）：首页"今日委托"的大图。"""
+    """每个部位的训练封面和署名（§131）；"plan:<编号>" 是方案的人物图（§549）。"""
     from ironm_agent.food_images import train_images
 
     return {"images": train_images()}
