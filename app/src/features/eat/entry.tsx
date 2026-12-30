@@ -140,7 +140,7 @@ export function WriteMeal({ day, kind0, done, onLeave }: { day: Day; kind0?: str
 }
 
 /** 拍了照：先问是哪一餐，可以补一句，再传给营养师估算（照片发给模型服务商识别）。 */
-export function PhotoMeal({ day, photo, kind0, done, onLeave }: { day: Day; photo: Photo; kind0?: string | null; done: (d: Day) => void; onLeave?: () => void }) {
+export function PhotoMeal({ day, photo, kind0, done, onLeave }: { day: Day; photo: Photo; kind0?: string | null; done: (d: Day & { meal: Meal }) => void; onLeave?: () => void }) {
   const [said, setSaid] = useState("");
   return (
     <KindPick
@@ -155,7 +155,7 @@ export function PhotoMeal({ day, photo, kind0, done, onLeave }: { day: Day; phot
         form.append("said", said.trim());
         form.append("kind", kind);
         appendPhoto(form, "photo", photo, "meal.jpg");
-        done(await api<Day>("/iron/api/meals", { method: "POST", body: form }));
+        done(await api<Day & { meal: Meal }>("/iron/api/meals", { method: "POST", body: form }));
       }}
     >
       <Image source={{ uri: photo.uri }} style={s.photo} resizeMode="cover" accessibilityLabel="这一餐的照片" />

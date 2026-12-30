@@ -152,7 +152,12 @@ export function EatSection({ compact = false, refresh = 0 }: { compact?: boolean
     if (!sheet) return null;
     switch (sheet.type) {
       case "write": return <WriteMeal day={day} kind0={sheet.kind} done={(d) => done(d)} onLeave={close} />;
-      case "photo": return <PhotoMeal day={day} photo={sheet.photo} kind0={sheet.kind} done={(d) => done(d)} onLeave={close} />;
+      case "photo": return <PhotoMeal day={day} photo={sheet.photo} kind0={sheet.kind} onLeave={close} done={(d) => {
+        setDay(d);
+        loadSide();
+        // 只替换发起识别的弹窗，不能在用户关闭或切换后重新弹出。
+        setSheet((current) => current === sheet ? { type: "meal", meal: d.meal } : current);
+      }} />;
       case "pick": return <PickFoods day={day} kind0={sheet.kind} done={(d) => done(d)} />;
       case "usual": return <LogUsual day={day} usual={sheet.usual} kind0={sheet.kind} done={(d) => done(d)} />;
       case "add": {
