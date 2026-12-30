@@ -76,7 +76,10 @@ export function splitMetrics(byKey: Record<string, Metric>): { have: string[]; l
 }
 
 export function byKey(list: MetricList | null | undefined): Record<string, Metric> {
-  return Object.fromEntries((list?.metrics ?? []).map((m) => [m.key, m]));
+  const m: Record<string, Metric> = Object.fromEntries((list?.metrics ?? []).map((x) => [x.key, x]));
+  // 后端把两种心率变异性分开给（hrv_rmssd、hrv_sdnn），页面只有"心率变异性"一个位置：同每周复盘（brief.py），SDNN 在前
+  const hrv = m.hrv ?? m.hrv_sdnn ?? m.hrv_rmssd;
+  return hrv ? { ...m, hrv } : m;
 }
 
 /** "数据截至 11月3日（2 天前）"。 */

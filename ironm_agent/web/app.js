@@ -201,7 +201,12 @@ async function exercises() {
   if (!cache.exercises) cache.exercises = await api("/iron/api/exercises");
   return cache.exercises;
 }
-const byKey = (list) => Object.fromEntries(list.metrics.map((m) => [m.key, m]));
+// 后端把两种心率变异性分开给（hrv_rmssd、hrv_sdnn），页面只有"心率变异性"一个位置：同每周复盘（brief.py），SDNN 在前
+const byKey = (list) => {
+  const m = Object.fromEntries(list.metrics.map((x) => [x.key, x]));
+  const hrv = m.hrv ?? m.hrv_sdnn ?? m.hrv_rmssd;
+  return hrv ? { ...m, hrv } : m;
+};
 
 function num(v) {
   if (v == null) return "—";
