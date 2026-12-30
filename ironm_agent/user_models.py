@@ -117,11 +117,11 @@ def _extra(m: UserModel, model: str) -> dict[str, Any]:
     return dict(PRESETS["deepseek"].extra_body or {}) if "deepseek" in model.lower() else {}
 
 
-def config_for(m: UserModel) -> ModelsConfig:
+def config_for(m: UserModel, *, timeout_s: float = 45) -> ModelsConfig:
     """他的模型配置：所有对话环节都用他的对话模型，看图用看图模型（没填用对话模型）。"""
     def stage(model: str) -> StageModel:
         return StageModel(base_url=m.base_url, model=model, api_key_env=KEY_ENV,
-                          extra_body=_extra(m, model), timeout_s=45, max_retries=1)  # fmt: skip
+                          extra_body=_extra(m, model), timeout_s=timeout_s, max_retries=1)  # fmt: skip
 
     chat = stage(m.chat_model)
     return ModelsConfig(
@@ -226,7 +226,10 @@ async def own_config(
 ) -> tuple[ModelsConfig, dict[str, str]] | None:
     """这个人自己填的模型的配置和密钥（对话链路自己建模型时用，§167）；没填返回 None，读不到设置时抛出。"""
     m = await _usable(user_id, store)
-    return None if m is None else (config_for(m), {KEY_ENV: m.api_key})
+    from ironm_agent.agent import HARD_S
+
+    # 作答用的单次请求比一轮的总时限多等 3 秒：到点由总时限来停（上游是 45 秒对 42 秒）
+    return None if m is None else (config_for(m, timeout_s=HARD_S + 3), {KEY_ENV: m.api_key})
 
 
 SETTINGS_UNREADABLE = "暂时读不到你的模型设置，稍后再试。"
