@@ -229,7 +229,7 @@ async def get_exercises(user_id: str = Depends(_verify())) -> dict[str, Any]:
     }
 
 
-# ---- 导入苹果健康 -------------------------------------------------------------------------
+# ---- 导入苹果健康和 Zepp ------------------------------------------------------------------
 
 MAX_IMPORT_BYTES = 2 * 1024**3  # 健康 App 的导出包最多收 2GB
 UPLOAD = File(..., description="健康 App 导出的 .zip（或其中的 export.xml）")
@@ -244,34 +244,45 @@ def _zone(tz: str) -> str:
     return tz
 
 
-@router.post("/iron/api/import/apple")
-async def import_apple(
-    file: UploadFile = UPLOAD, tz: str = TZ, user_id: str = Depends(_verify())
+@router.post("/iron/api/import/{source}")
+async def import_health(
+    source: Literal["apple", "zepp"], file: UploadFile = UPLOAD, tz: str = TZ, user_id: str = Depends(_verify())
 ) -> dict[str, Any]:
+    from ironm_agent import zepp
+
     if imports.running(user_id):
         raise HTTPException(409, "上一次导入还在进行，完成后再导入")
     suffix = Path((file.filename or "").lower()).suffix
+    if source == "zepp" and suffix != ".zip":
+        raise HTTPException(400, "请上传 Zepp 导出的 .zip 压缩包")
     if suffix not in (".zip", ".xml"):
         raise HTTPException(400, "请上传健康 App 导出的 .zip 压缩包")
+    limit = zepp.MAX_UPLOAD if source == "zepp" else MAX_IMPORT_BYTES
     fd, raw = tempfile.mkstemp(prefix=jobs.temp_prefix("upload"), suffix=suffix)
     path, size = Path(raw), 0
-    with os.fdopen(fd, "wb") as out:
-        while chunk := await file.read(1 << 20):
-            size += len(chunk)
-            if size > MAX_IMPORT_BYTES:
-                break
-            out.write(chunk)
-    if size > MAX_IMPORT_BYTES or size == 0:
+    try:
+        with os.fdopen(fd, "wb") as out:
+            while chunk := await file.read(1 << 20):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, f"文件太大（超过 {limit // 1024**2} MB）")
+                out.write(chunk)
+        if not size:
+            raise HTTPException(400, "文件是空的")
+        # 读上传文件时另一个请求可能已经开始导入。
+        if imports.running(user_id):
+            raise HTTPException(409, "上一次导入还在进行，完成后再导入")
+        job = imports.start(user_id, path, _zone(tz) or "UTC", source=source)
+    except BaseException:
         path.unlink(missing_ok=True)
-        raise HTTPException(413 if size else 400, "文件太大（超过 2GB）" if size else "文件是空的")
-    job = imports.start(user_id, path, _zone(tz) or "UTC")
+        raise
     return {"job": job.json()}
 
 
-@router.get("/iron/api/import/apple")
-async def import_apple_status(user_id: str = Depends(_verify())) -> dict[str, Any]:
+@router.get("/iron/api/import/{source}")
+async def import_health_status(source: Literal["apple", "zepp"], user_id: str = Depends(_verify())) -> dict[str, Any]:
     job = imports.latest(user_id)
-    return {"job": job.json() if job else None}
+    return {"job": job.json() if job and job.source == source else None}
 
 
 # ---- 记忆接口：前端不显示（项目负责人决定），保留查看、修改、删除、暂停，留给以后的隐私设置或 App ----

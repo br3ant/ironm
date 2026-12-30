@@ -142,7 +142,7 @@ Real conversations from a two-week simulation test. The model is DeepSeek and th
 ### ❤️ Health data
 - 🧪 **Lab report reading**: lab results and checkup reports read from a photo (via [mirobody](https://github.com/thetahealth/mirobody))
 - 🩸 **Checkups feed your training and diet**: blood count, liver and kidney function, lipids, uric acid, blood sugar and more. It first works out what each result means for you, then applies it when planning workouts and meals, e.g. high uric acid steers away from high-purine food and sugary drinks; borderline results waiting for a retest only get a heads-up and don't change your plan
-- ⌚ **Watches and Apple Health**: import your data; every metric is compared with your own usual
+- ⌚ **Watches and Apple Health**: import your data; every metric is compared with your own usual. On the web, go to 我 → 导入健康数据和化验单 → 导入 Zepp and select the original Zepp ZIP (format 1.0.0, up to 256 MB). This imports health readings and workout summaries without overwriting existing records or storing GPS tracks.
 - 😴 **Today's sleep and heart rate**: see today's numbers on Home, tap for the last week or month, and log them yourself if nothing synced
 
 ### 🧩 Also

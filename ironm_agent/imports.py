@@ -42,6 +42,9 @@ class ImportJob:
     id: str
     state: State = "running"
     stage: str = "准备中"
+    source: str = "apple"
+    workouts: int = 0
+    conflicts: int = 0
     records: int = 0  # 读到的记录
     facts: int = 0  # 认出的读数
     written: int = 0  # 已经写入的读数（进度）
@@ -251,11 +254,17 @@ async def run_import(
                   job.facts, job.added)  # fmt: skip
 
 
-def start(user_id: str, upload: Path, tz: str) -> ImportJob:
-    """开始后台导入；同一个人已经有导入在跑时由调用方先拒绝。"""
-    job = ImportJob(id=uuid.uuid4().hex[:12])
+def start(user_id: str, upload: Path, tz: str, *, source: Literal["apple", "zepp"] = "apple") -> ImportJob:
+    """两种导入共用用户锁，避免同时写入。"""
+    job = ImportJob(id=uuid.uuid4().hex[:12], source=source)
+    if source == "zepp":
+        from ironm_agent import zepp
+
+        work = jobs.tracked(user_id, "zepp_import", zepp.run(user_id, upload, job))
+    else:
+        work = jobs.tracked(user_id, "apple_import", run_import(user_id, upload, tz, job))
     _jobs[user_id] = job
-    task = asyncio.create_task(jobs.tracked(user_id, "apple_import", run_import(user_id, upload, tz, job)))
+    task = asyncio.create_task(work)
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return job

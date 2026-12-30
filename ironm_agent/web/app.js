@@ -6032,6 +6032,7 @@ const ADD = [
   ["upload", "上传报告", "体检报告、化验单，自动识别指标", () => uploadSheet()],
   ["note", "随手记一条", "症状、血压、用药，一句话就行", () => journalSheet()],
   ["phone", "导入苹果健康", "睡眠、心率、步数一次导入", () => appleSheet()],
+  ["watch", "导入 Zepp", "上传 Zepp 导出的 ZIP，导入健康数据和运动摘要", () => healthImportSheet("zepp")],
   ["dna", "基因数据", "WeGene、23andMe 等原始数据", () => geneSheet()],
   ["watch", "连接设备", "Garmin、Oura、Whoop", () => devicesSheet()],
 ];
@@ -6166,9 +6167,11 @@ async function journalSheet() {
   loadRecent();
 }
 
-// ---- 导入苹果健康 ----
-let appleTimer = null;
-async function appleSheet() {
+// ---- 苹果健康和 Zepp 共用上传进度和后台任务状态 ----
+function appleSheet() { return healthImportSheet("apple"); }
+function healthImportSheet(source) {
+  const zepp = source === "zepp";
+  const url = `/iron/api/import/${source}`;
   const bar = progressBar();
   const status = h("div", { class: "section" });
   function show(job) {
@@ -6180,41 +6183,49 @@ async function appleSheet() {
       status.replaceChildren(h("div", { class: "card" },
         h("div", { class: "prog-head" }, h("span", { class: "ok-dot" }, icon("check")), job.error || "导入完成"),
         h("div", { class: "kv" }, h("span", {}, "读到的记录"), h("span", {}, `${job.records.toLocaleString("zh-CN")} 条`)),
-        h("div", { class: "kv" }, h("span", {}, "新增读数"), h("span", {}, `${job.added.toLocaleString("zh-CN")} 条${job.added ? "" : "（之前导入过）"}`)),
+        h("div", { class: "kv" }, h("span", {}, "新增读数"), h("span", {}, `${job.added.toLocaleString("zh-CN")} 条${job.added || zepp ? "" : "（之前导入过）"}`)),
+        zepp ? h("div", { class: "kv" }, h("span", {}, "新增运动"), h("span", {}, `${job.workouts} 次`)) : null,
+        zepp ? h("p", { class: "caption" }, `跳过已有记录 ${job.records - job.added - job.workouts} 条${job.conflicts ? `，其中 ${job.conflicts} 条读数有变化，保留原值` : ""}`) : null,
         job.first ? h("div", { class: "kv" }, h("span", {}, "覆盖日期"), h("span", {}, `${job.first} 至 ${job.last}`)) : null,
         h("a", { class: "btn ghost block", href: "#me", onclick: () => { cache.metrics = null; closeSheet(); render(); } }, "去看数据")));
     } else {
       status.replaceChildren(h("div", { class: "error" }, job.error || "导入没有成功"));
     }
   }
+  let timer, request = 0;
   async function poll() {
-    clearTimeout(appleTimer);
+    clearTimeout(timer);
+    const current = ++request;
     try {
-      const { job } = await api("/iron/api/import/apple");
+      const { job } = await api(url);
+      if (current !== request || !status.isConnected) return;
       show(job);
-      if (job?.state === "running") appleTimer = setTimeout(poll, 2000);
+      if (job?.state === "running") timer = setTimeout(poll, 2000);
       else if (job?.state === "done") cache.metrics = null;
     } catch (err) { status.replaceChildren(h("div", { class: "error" }, err.message)); }
   }
-  const zone = picker({ accept: [".zip", ".xml"], maxBytes: 2048 * MB, multiple: false, hint: "健康 App 导出的「导出.zip」（export.zip），最大 2GB",
+  const zone = picker({ accept: zepp ? [".zip"] : [".zip", ".xml"], maxBytes: (zepp ? 256 : 2048) * MB, multiple: false,
+    hint: zepp ? "选择 Zepp 导出的原始 ZIP，最大 256 MB" : "健康 App 导出的「导出.zip」（export.zip），最大 2GB",
     onPick: async (ok, bad) => {
       if (bad.length) { status.replaceChildren(h("div", { class: "error" }, bad.join("；"))); return; }
       if (!ok.length) return;
       const form = new FormData();
       form.append("file", ok[0]);
-      form.append("tz", Intl.DateTimeFormat().resolvedOptions().timeZone || "");
+      if (!zepp) form.append("tz", Intl.DateTimeFormat().resolvedOptions().timeZone || "");
+      clearTimeout(timer);
+      request++;
       status.replaceChildren(h("div", { class: "muted" }, `正在上传 ${ok[0].name}（${sizeText(ok[0].size)}）…`));
-      try { await send("/iron/api/import/apple", form, (p) => bar.set(p)); bar.hide(); poll(); }
+      try { await send(url, form, (p) => bar.set(p)); bar.hide(); poll(); }
       catch (err) { bar.hide(); status.replaceChildren(h("div", { class: "error" }, err.message)); }
     } });
-  openSheet("导入苹果健康",
-    h("ol", { class: "steps-ol" },
+  openSheet(zepp ? "导入 Zepp" : "导入苹果健康",
+    zepp ? h("p", {}, "请选择你自己的 Zepp 导出包（格式 1.0.0），无需解压。选中后自动导入当前 IronM 账号，已有记录不会覆盖。") : h("ol", { class: "steps-ol" },
       h("li", {}, "在 iPhone 上打开「健康」App，点右上角的头像"),
       h("li", {}, "选「导出所有健康数据」，等它生成「导出.zip」"),
       h("li", {}, "把压缩包存到「文件」，或用隔空投送发到电脑"),
       h("li", {}, "在这里选择这个压缩包上传，后台会自动导入")),
     zone, bar.el, status,
-    h("p", { class: "caption" }, "会导入睡眠、心率、心率变异性、步数、体重等能识别的数据；同一个包再导入不会重复计数。只进你自己的记录。"));
+    h("p", { class: "caption" }, zepp ? "支持步数、活动消耗、睡眠时长、静息心率、HRV（RMSSD）、体重、体脂率和运动摘要。不导入 GPS 轨迹。" : "会导入睡眠、心率、心率变异性、步数、体重等能识别的数据；同一个包再导入不会重复计数。只进你自己的记录。"));
   poll();
 }
 

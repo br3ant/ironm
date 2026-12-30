@@ -26,12 +26,13 @@ from typing import Any, Literal
 from ironm_agent.notices import notify
 from ironm_agent.recipes import DietBook, DietStore, PgDiet, default_diet_store
 
-type What = Literal["video_text", "video_plan", "apple_import"]
+type What = Literal["video_text", "video_plan", "apple_import", "zepp_import"]
 KIND = "bg_job"
 DRAIN_S = 8.0  # docker stop 默认 10 秒后强杀，留 2 秒收尾
 SAID: dict[str, tuple[str, str, str]] = {  # 标题、说明、点了去哪
     "video_text": ("视频没转完", "服务重启，转到一半断了，再传一次就行", "#atlas/plans"),
     "video_plan": ("视频方案没生成完", "服务重启，做到一半断了，再点一次生成", "#atlas/plans"),
+    "zepp_import": ("Zepp 数据没导完", "服务重启，请重新上传，已导入的记录不会重复", "#me"),
     "apple_import": ("健康数据没导完", "服务重启，导到一半断了，再传一次就行，导过的不会重复", ""),
 }
 AGENTS: weakref.WeakSet[Any] = weakref.WeakSet()  # 活着的 IronMAgent，关停时等它们的后台任务
