@@ -5099,6 +5099,85 @@ function fold(title, sub, ...body) {
     h("summary", {}, h("span", { class: "row-main" }, h("span", { class: "row-title" }, title), sub ? h("span", { class: "row-sub" }, sub) : null), icon("chevron", "xs")),
     h("div", { class: "me-more-body" }, ...body));
 }
+// 接口按时间倒序返回。定性结果和带不等号的值只列原文，不当成数值画图。
+function readingTrend(rows) {
+  const points = rows.filter((r) => r.date && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(String(r.value).trim()) && Number.isFinite(Number(r.value))).reverse();
+  if (points.length < 2) return h("p", { class: "muted" }, "有两次带日期的数值记录后显示趋势。");
+  const plot = spark(points.map((r) => [r.date, Number(r.value)]));
+  const cursor = h("i", { hidden: true, style: "position:absolute;inset-block:0;border-left:1px dashed var(--muted)" });
+  const range = `${points[0].date} 至 ${points.at(-1).date} · 按记录顺序`;
+  const caption = h("p", { class: "caption" }, range);
+  plot.append(cursor);
+  function inspect(e) {
+    const rect = plot.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const i = Math.round(x * (points.length - 1)), r = points[i];
+    cursor.hidden = false;
+    cursor.style.left = `${100 * i / (points.length - 1)}%`;
+    caption.textContent = `${r.date} ${r.time || ""} · ${r.value} ${r.unit}`;
+  }
+  plot.addEventListener("pointerdown", inspect);
+  plot.addEventListener("pointermove", inspect);
+  plot.addEventListener("pointerleave", () => { cursor.hidden = true; caption.textContent = range; });
+  return h("div", { class: "section" }, plot, caption);
+}
+
+async function labsPage(view) {
+  const { rows } = await api("/iron/api/labs");
+  const search = h("input", { type: "search", placeholder: "搜索指标、报告或日期", "aria-label": "搜索指标、报告或日期", oninput: draw });
+  // 分类按结果数量从多到少排，常用的排在前面。
+  const groupCounts = new Map();
+  for (const r of rows) groupCounts.set(r.group || "其他", (groupCounts.get(r.group || "其他") || 0) + 1);
+  const group = h("select", { "aria-label": "指标分类", onchange: draw }, h("option", { value: "" }, "全部分类"),
+    [...groupCounts.entries()].sort((a, b) => b[1] - a[1]).map(([g]) => h("option", { value: g }, g)));
+  let onlyAbnormal = false;
+  const abnormal = h("button", { class: "btn ghost small", type: "button", "aria-pressed": "false", onclick: () => {
+    onlyAbnormal = !onlyAbnormal;
+    abnormal.classList.toggle("ghost", !onlyAbnormal);
+    abnormal.setAttribute("aria-pressed", String(onlyAbnormal)); draw();
+  } }, "只看异常");
+  const results = h("div");
+  const flags = { high: "↑ 偏高", low: "↓ 偏低", abnormal: "异常" };
+  function result(r, detail = false) {
+    const value = [r.value, r.unit].filter(Boolean).join(" ");
+    const note = r.date !== r.reportDate ? `${r.repeatOf ? "往期对照" : "检测日期"} ${r.date}` : "";
+    // 明细里数值和单位一起放在标题，文件名放副标题，避免换行把数值和单位拆开。
+    const sub = [detail ? r.title : r.group, !detail && note, r.ref && `参考范围 ${r.ref}`].filter(Boolean).join(" · ");
+    return h(detail ? "div" : "button", { class: "row-item", ...(detail ? {} : { type: "button", onclick: () => history(r) }) },
+      h("span", { class: "row-main" }, h("span", { class: "row-title" }, detail ? `${r.date || "日期未知"}  ${value}` : r.name),
+        detail ? null : h("b", { style: "overflow-wrap:anywhere" }, value),
+        h("span", { class: "row-sub", style: "white-space:normal;overflow-wrap:anywhere" }, sub)),
+      chip(flags[r.flag], "attention"), detail ? null : icon("chevron", "sm"));
+  }
+  function history(row) {
+    // 比较键包含单位。用完整列表，避免异常筛选隐藏历史正常值。
+    const matches = row.key ? rows.filter((r) => r.key === row.key && !r.repeatOf) : [row];
+    openSheet(row.name, readingTrend(matches), h("div", { class: "rows" }, matches.map((r) => result(r, true))));
+  }
+  function draw() {
+    const query = search.value.trim().toLowerCase();
+    const reports = new Map();
+    for (const r of rows) {
+      if (group.value && group.value !== (r.group || "其他")) continue;
+      if (onlyAbnormal && !r.flag) continue;
+      if (query && !`${r.name} ${r.title} ${r.reportDate} ${r.date}`.toLowerCase().includes(query)) continue;
+      const id = r.report;
+      if (!reports.has(id)) reports.set(id, []);
+      reports.get(id).push(r);
+    }
+    results.replaceChildren(...Array.from(reports.values(), (items) => {
+      const card = fold(`${items[0].reportDate} · ${items[0].title}`, `${items.length} 条结果 · ${items.filter((r) => r.flag).length} 条异常`,
+        h("div", { class: "card" }, h("div", { class: "rows" }, items.map((r) => result(r)))));
+      card.open = Boolean(query || group.value || onlyAbnormal);
+      return card;
+    }));
+    if (!reports.size) results.append(h("p", { class: "muted" }, rows.length ? "没有符合条件的指标。" : "还没有指标，上传报告后可在这里查看识别结果。"));
+  }
+  view.append(section("报告", h("button", { class: "btn small", type: "button", onclick: uploadSheet }, "上传报告"),
+    search, h("div", { style: "display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px" }, group, abnormal)), results);
+  draw();
+}
+
 async function dataPart(view) {
   const [list, muscles, brief, mine, pz] = await Promise.all([
     metrics(), api("/iron/api/muscles").catch(() => null), api("/iron/api/brief").catch(() => null), profile().catch(() => null),
@@ -6529,6 +6608,7 @@ async function me(view) {
       row("image", "换背景", "", wallSheet)),
     group("file", "数据",
       row("wave", "身体数据", "体重、BMI、体脂率", "#body"),
+      row("file", "体检与化验", "按报告查看指标和趋势", "#labs"),
       row("coach", "IronM 记得的事", "记错了可以删", memorySheet),
       row("upload", "导入健康数据和化验单", "", () => openSheet("导入健康数据和化验单", addGrid())),
       row("note", "我的文件", "", async () => { const box = h("div", {}, h("p", { class: "muted" }, "正在读取…")); openSheet("我的文件", box); box.replaceChildren(await filesSection()); })),
@@ -9087,6 +9167,7 @@ const PAGES = {
   record: { title: "记录", render: record, skeleton: [44, 260, 200] },
   messages: { title: "消息", tab: "home", render: messagesPage, skeleton: [44, 80, 80, 80] },  // §235
   me: { title: "我", tab: "none", render: me, skeleton: [120, 200, 320] },
+  labs: { title: "体检与化验", tab: "none", render: labsPage, skeleton: [90, 240] },
   body: { title: "身体数据", tab: "record", render: body, skeleton: [120, 320, 320] },
   posture: { title: "体态分析", tab: "record", render: posturePage, skeleton: [120, 320] },  // §421
   water: { title: "喝水", full: true, render: waterRoute },  // §448
@@ -9119,7 +9200,7 @@ function moved(name, sub, rest) {
 }
 // 底下一层的页：页头写页名、左边返回（§434）。底栏五格的首页只露背景
 const UP = { "home/eat-plan": ["#home/eat", "饮食计划"], "record/timeline": ["#record", ""], "record/achievements": ["#record", ""],
-  plan: ["#home"], messages: ["#home"], me: ["#home"], body: ["#record"], posture: ["#body"], rank: ["#atlas"] };  // 第二格是页名，空的是页里自己有大标题
+  plan: ["#home"], messages: ["#home"], me: ["#home"], body: ["#record"], labs: ["#me"], posture: ["#body"], rank: ["#atlas"] };  // 第二格是页名，空的是页里自己有大标题
 const upOf = (page, sub) => UP[`${page}/${sub}`] || (page === "atlas" && sub ? ["#atlas", ATLAS_SEGS.find(([k]) => k === sub)?.[1]] : page === "rank" && sub ? ["#rank"] : UP[page]);
 let renderSeq = 0;
 let shownRoute = "";  // 上一次画出来的是哪一页：同一页重画不跳回顶部、不出骨架（§130）

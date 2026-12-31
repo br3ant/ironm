@@ -323,7 +323,7 @@ function RawRecords() {
 }
 
 /** 默认收起的一块：标题下一行摘要，点开再看。 */
-function Fold({ title, sub, small, children }: { title: string; sub?: string; small?: boolean; children: ReactNode }) {
+export function Fold({ title, sub, small, children }: { title: string; sub?: string; small?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <View style={[s.fold, small && s.foldSmall]}>

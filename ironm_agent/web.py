@@ -244,6 +244,13 @@ def _zone(tz: str) -> str:
     return tz
 
 
+@router.get("/iron/api/labs")
+async def lab_history(user_id: str = Depends(_verify())) -> dict[str, Any]:
+    from ironm_agent.lab_history import history
+
+    return {"rows": await history(user_id)}
+
+
 @router.post("/iron/api/import/{source}")
 async def import_health(
     source: Literal["apple", "zepp"], file: UploadFile = UPLOAD, tz: str = TZ, user_id: str = Depends(_verify())

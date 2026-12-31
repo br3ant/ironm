@@ -56,6 +56,7 @@ export default function Me() {
       </Group>
       <Group icon="note" title="数据">
         <IRow icon="wave" title="身体数据" sub="体重、BMI、体脂率" onPress={() => router.push("/body")} />
+        <IRow icon="note" title="体检与化验" sub="报告、结果和趋势" onPress={() => router.push("/labs")} />
         <IRow icon="coach" title="IronM 记得的事" sub="记错了可以删" onPress={() => setOpen("memory")} />
         <IRow icon="upload" title="导入健康数据和化验单" onPress={() => setOpen("import")} />
         <IRow icon="note" title="我的文件" onPress={() => setOpen("files")} last />
