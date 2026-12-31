@@ -1,5 +1,5 @@
 // 身体数据（同网页 dataPart，spec §146）：上面只放体重（带每周变化和趋势图）、BMI、体脂率；
-// 其余收进两个默认收起的折叠块——全部指标（最下面是原始记录）、这周训练（每周复盘只给建议，加肌肉恢复列表）。
+// 六围和血糖、全部指标、这周训练默认收起，展开后再加载测量记录。
 // 网页版的肌肉人体图要单独一份大图形数据，先只放按恢复程度排的列表。
 import { router } from "expo-router";
 import { type ReactNode, useState } from "react";
@@ -115,6 +115,13 @@ export function BodyData({ top = false }: { top?: boolean } = {}) {
         <Tile m={fat} brief={fat.value != null ? undefined : "还没记录"} onPress={() => showMetric(fat)} />
       </View>
 
+      <Fold title="身体围度" sub="腰围、臀围、胸围、上臂围、大腿围、小腿围">
+        <Measurements onChanged={reload} />
+      </Fold>
+      <Fold title="血糖" sub="查看趋势、手动记录">
+        <Measurements glucose onChanged={reload} />
+      </Fold>
+
       <Fold title="全部指标" sub={`${have.length} 项${lack.length ? ` · 还有 ${lack.length} 项没记` : ""}`}>
         <View style={kit.card}>
           {have.map((k) => (
@@ -141,6 +148,50 @@ export function BodyData({ top = false }: { top?: boolean } = {}) {
       <Sheet visible={open !== null} title={open?.kind === "metric" ? open.m.name : open ? `记录${open.title}` : ""} onClose={() => setOpen(null)}>
         {open?.kind === "metric" ? <MetricDetail m={open.m} onChanged={reload} close={() => setOpen(null)} /> : null}
         {open?.kind === "record" ? <RecordBox kinds={open.kinds} onChanged={reload} /> : null}
+      </Sheet>
+    </>
+  );
+}
+
+const measurements: Record<string, string> = {
+  waist: "腰围", hip: "臀围", chest: "胸围", arm: "上臂围", thigh: "大腿围", calf: "小腿围", glucose: "血糖",
+};
+type Measurement = { kind: string; date: string; time: string; value: number; unit: string; source: string };
+
+function Measurements({ onChanged, glucose = false }: { onChanged: () => void; glucose?: boolean }) {
+  const { data, error, reload } = useLoad(() => api<{ rows: Measurement[] }>("/iron/api/measurements"));
+  const [kind, setKind] = useState("");
+  const [editing, setEditing] = useState(false);
+  const rows = data?.rows ?? [];
+  const history = rows.filter((r) => r.kind === kind);
+  // 同日血糖可有多次测量，按接口顺序反转，不按日期合并或混用不同单位。
+  const series = history.filter((r) => r.unit === history[0].unit).map((r): [string, number] => [r.date, r.value]).reverse();
+  return (
+    <>
+      {error ? <Failed error={error} retry={reload} /> : null}
+      {!data && !error ? <Caption>正在读取…</Caption> : null}
+      <View style={kit.card}>
+        {Object.entries(measurements).filter(([key]) => (key === "glucose") === glucose).map(([key, name]) => {
+          const latest = rows.find((r) => r.kind === key);
+          return <Row key={key} title={glucose ? "血糖记录" : name} sub={latest?.date} end={latest ? `${latest.value} ${latest.unit}` : "记一条"}
+            onPress={() => { setKind(key); setEditing(!latest); }} />;
+        })}
+      </View>
+      <Sheet visible={!!kind} title={measurements[kind] ?? ""} onClose={() => setKind("")}>
+        {kind && editing ? (
+          <>
+            <RecordBox kinds={[kind]} onChanged={() => { reload(); onChanged(); }} />
+            <Button title="查看历史和趋势" kind="ghost" onPress={() => setEditing(false)} />
+          </>
+        ) : kind ? (
+          <>
+            <Button title="记一条" onPress={() => setEditing(true)} />
+            {series.length > 1 ? <><Caption>{`按测量顺序 · ${history[0].unit}`}</Caption><Chart series={series} /></> : <Caption>有两次同单位的记录后可查看趋势。</Caption>}
+            <View style={kit.card}>
+              {history.map((r, i) => <Row key={i} title={`${r.date} ${r.time}`} sub={r.source} end={`${r.value} ${r.unit}`} />)}
+            </View>
+          </>
+        ) : null}
       </Sheet>
     </>
   );

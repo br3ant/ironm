@@ -35,6 +35,8 @@ KINDS: dict[str, Kind] = {
     "chest": Kind("胸围", ("胸围", "chestCircumferences"), "cm", 50, 200, "厘米"),
     "arm": Kind("上臂围", ("上臂围", "upperArmCircumferences"), "cm", 15, 70, "厘米"),
     "thigh": Kind("大腿围", ("大腿围", "thighCircumferences"), "cm", 25, 100, "厘米"),
+    "calf": Kind("小腿围", ("小腿围", "calfCircumferences"), "cm", 10, 100, "厘米"),
+    "glucose": Kind("血糖", ("血糖", "bloodGlucoses"), "mmol/L", 0.1, 100, "mmol/L"),
     "resting_hr": Kind("静息心率", ("静息心率", "restingHeartRates"), "/min", 30, 150, "次/分"),
     "sleep": Kind("睡眠时长", ("sleepDuration",), "h", 0.5, 16, "小时"),
     "systolic": Kind("收缩压", ("收缩压", "systolicPressures"), "mm[Hg]", 60, 260, "mmHg"),
@@ -135,9 +137,14 @@ class MirobodyReadings:
             rows += [r for r in page["rows"] if str(r.get("name") or "").lower() == name.lower()]
         out = {}
         for r in rows:
+            # 编辑框按固定单位写回，不能把其他单位或报告里的血糖当作手记修改。
+            if kind in {"glucose", "calf", "waist", "hip", "arm", "chest", "thigh"} and (
+                r.get("unit") != KINDS[kind].unit or r.get("modality") not in {"manual", "device-sensed"}
+            ):
+                continue
             out[r["row_id"]] = {
                 "id": r["row_id"], "kind": kind, "name": r["name"], "value": r["value"],
-                "unit": r.get("unit") or "", "day": str(r.get("observed_start") or "")[:10],
+                "unit": r.get("unit") or "", "day": str(r.get("date") or r.get("observed_start") or "")[:10],
                 "manual": r.get("modality") == "manual",
             }  # fmt: skip
         return sorted(out.values(), key=lambda r: (r["day"], r["id"]), reverse=True)[:limit]

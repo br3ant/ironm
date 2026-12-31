@@ -1006,7 +1006,7 @@ async function quickAdd() {
     h("div", { class: "qa-grid" },
       tile("check", "练完打卡", "没练也能记", checkin),
       tile("food", "记一餐", "拍一张或说一句", () => logMealSheet(null, meals || { meals: [] }, () => render())),
-      tile("note", "记围度体脂", "腰、臀、胸、臂、腿", () => recordSheet("围度和体脂", ["waist", "hip", "chest", "arm", "thigh", "body_fat"])),
+      tile("note", "记围度体脂", "腰、臀、胸、臂、大腿、小腿", () => recordSheet("围度和体脂", ["waist", "hip", "chest", "arm", "thigh", "calf", "body_fat"])),
       tile("upload", "上传化验单", "自动识别指标", () => uploadSheet())),
     h("div", { class: "qa-recs" }, ...[["体重", ["weight"]], ["睡眠", ["sleep"]], ["静息心率", ["resting_hr"]], ["血压", ["systolic", "diastolic"]]]
       .map(([t, kinds]) => h("button", { class: "qa-rec", type: "button", onclick: rec(t, kinds) }, t))));
@@ -5178,10 +5178,21 @@ async function labsPage(view) {
   draw();
 }
 
+function measurementsCard(rows, names) {
+  return h("div", { class: "card" }, h("div", { class: "rows" }, Object.entries(names).map(([kind, name]) => {
+    const history = rows.filter((r) => r.kind === kind), last = history[0];
+    const record = () => recordSheet(name, [kind]);
+    const show = () => openSheet(name, readingTrend(history), h("button", { class: "btn block", type: "button", onclick: record }, "记一条"),
+      history.map((r) => h("div", { class: "kv" }, h("span", {}, `${r.date} ${r.time} · ${r.source}`), h("b", {}, `${r.value} ${r.unit}`))));
+    return h("button", { class: "row-item", type: "button", onclick: last ? show : record },
+      h("span", { class: "row-main" }, h("span", { class: "row-title" }, name), last ? h("span", { class: "row-sub" }, `${last.date} · ${last.source}`) : null),
+      h("span", { class: "row-end" }, last ? `${last.value} ${last.unit}` : "记一条", icon("chevron", "sm")));
+  })));
+}
 async function dataPart(view) {
-  const [list, muscles, brief, mine, pz] = await Promise.all([
+  const [list, muscles, brief, mine, pz, measurements] = await Promise.all([
     metrics(), api("/iron/api/muscles").catch(() => null), api("/iron/api/brief").catch(() => null), profile().catch(() => null),
-    api("/iron/api/posture").catch(() => null)]);
+    api("/iron/api/posture").catch(() => null), api("/iron/api/measurements").catch((err) => ({ err }))]);
   const m = byKey(list);
   const weight = m.weight || { key: "weight", name: "体重", unit: "公斤" };
   const fat = m.body_fat || { key: "body_fat", name: "体脂率", unit: "%" };
@@ -5196,6 +5207,11 @@ async function dataPart(view) {
     weightTile,
     m.bmi ? tile(m.bmi) : tile({ key: "bmi", name: "BMI" }, { brief: "要先填身高体重", tone: "" }),
     fat.value != null ? tile(fat) : tile({ ...fat, unit: "" }, { brief: "", tone: "", empty: "点这里记" })));
+  if (measurements.err) view.append(failed(measurements.err, () => render()));
+  else view.append(
+    fold("身体围度", "腰围、臀围、胸围、上臂围、大腿围、小腿围", measurementsCard(measurements.rows,
+      { waist: "腰围", hip: "臀围", chest: "胸围", arm: "上臂围", thigh: "大腿围", calf: "小腿围" })),
+    fold("血糖", "查看趋势、手动记录", measurementsCard(measurements.rows, { glucose: "血糖记录" })));
   view.append(postureCard(pz));  // 体态分析（§421）
 
   // 全部指标：有数的按原来的顺序，常记的还没记的接在后面（原来的"还缺 N 项"）
@@ -5282,9 +5298,9 @@ function recordSheet(title, kinds) {
   openSheet(`记录${title}`, recordBox(kinds));
 }
 // 身体记录拨尺子（§467）：每格多少、长刻度隔多少、没记过时先放在哪
-const REC_STEP = { weight: 0.1, body_fat: 0.1, sleep: 0.5, resting_hr: 1, systolic: 1, diastolic: 1 };  // 围度 0.5
+const REC_STEP = { glucose: 0.1, weight: 0.1, body_fat: 0.1, sleep: 0.5, resting_hr: 1, systolic: 1, diastolic: 1 };  // 围度 0.5
 const REC_MARK = { weight: 1, body_fat: 1, sleep: 1 };  // 其余每 10 格一个长刻度
-const REC_USUAL = { weight: 65, body_fat: 20, waist: 80, hip: 95, chest: 95, arm: 30, thigh: 55, resting_hr: 65, sleep: 7, systolic: 120, diastolic: 80 };
+const REC_USUAL = { weight: 65, body_fat: 20, waist: 80, hip: 95, chest: 95, arm: 30, thigh: 55, calf: 35, glucose: 5.5, resting_hr: 65, sleep: 7, systolic: 120, diastolic: 80 };
 const snap = (v, s) => +(Math.round(v / s) * s).toFixed(s < 1 ? 1 : 0);
 // 左右拨的刻度尺：带子跟着手指走、中间一根针；键盘左右键一格
 function tapeRuler({ min, max, step, mark, label, get, set }) {
@@ -6132,6 +6148,7 @@ const ADD = [
   ["note", "随手记一条", "症状、血压、用药，一句话就行", () => journalSheet()],
   ["phone", "导入苹果健康", "睡眠、心率、步数一次导入", () => appleSheet()],
   ["watch", "导入 Zepp", "上传 Zepp 导出的 ZIP，导入健康数据和运动摘要", () => healthImportSheet("zepp")],
+  ["note", "导入柠檬轻语", "选择本地 JSON，只导入六围和血糖", lemonSheet],
   ["dna", "基因数据", "WeGene、23andMe 等原始数据", () => geneSheet()],
   ["watch", "连接设备", "Garmin、Oura、Whoop", () => devicesSheet()],
 ];
@@ -6264,6 +6281,30 @@ async function journalSheet() {
   openSheet("随手记一条", h("p", { class: "lede" }, "用自己的话写，一句话里写几件也行。症状、病情会对上标准名称，提到的用药会加进用药清单，其他的记为笔记。"),
     box, go, out, h("div", {}, h("h3", {}, "最近 30 天"), recent));
   loadRecent();
+}
+
+function lemonSheet() {
+  const status = h("div", { role: "status" });
+  const zone = picker({ accept: [".json"], maxBytes: 8 * MB, multiple: false, hint: "柠檬轻语 JSON 文件，最大 8 MiB",
+    onPick: async (ok, bad) => {
+      if (bad.length) { status.replaceChildren(h("p", { class: "error" }, bad.join("；"))); return; }
+      if (!ok.length || zone.hidden) return;
+      const form = new FormData();
+      form.append("file", ok[0]);
+      zone.hidden = true;
+      status.textContent = "正在导入…";
+      try {
+        const result = await send("/iron/api/import/lemon", form);
+        cache.metrics = null;
+        console.info("Lemon import completed");
+        status.replaceChildren(h("div", { class: "card" }, h("b", {}, "导入完成"),
+          Object.entries({ added: "新增", duplicates: "重复", conflicts: "冲突", ignored: "忽略", invalid: "无效" }).map(([key, label]) =>
+            h("div", { class: "kv" }, h("span", {}, label), h("span", {}, `${result[key]} 条`))),
+          h("a", { class: "btn ghost block", href: "#body", onclick: closeSheet }, "查看身体数据")));
+      } catch (err) { status.replaceChildren(h("p", { class: "error" }, err.message)); }
+      finally { zone.hidden = false; }
+    } });
+  openSheet("导入柠檬轻语", h("p", {}, "选中文件后会上传到当前账号，只导入腰围、臀围、胸围、臂围、大腿围、小腿围和血糖。"), zone, status);
 }
 
 // ---- 苹果健康和 Zepp 共用上传进度和后台任务状态 ----
@@ -6607,7 +6648,7 @@ async function me(view) {
       row("sun", "城市和天气", "", () => openSheet("城市和天气", citySection())),
       row("image", "换背景", "", wallSheet)),
     group("file", "数据",
-      row("wave", "身体数据", "体重、BMI、体脂率", "#body"),
+      row("wave", "身体数据", "体重、BMI、体脂率、六围和血糖", "#body"),
       row("file", "体检与化验", "按报告查看指标和趋势", "#labs"),
       row("coach", "IronM 记得的事", "记错了可以删", memorySheet),
       row("upload", "导入健康数据和化验单", "", () => openSheet("导入健康数据和化验单", addGrid())),

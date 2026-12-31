@@ -288,7 +288,43 @@ function ZeppUpload() {
   );
 }
 
-// ---- 导入健康数据和化验单：上传报告（拍照）、随手记一条、导入 Zepp；导入苹果健康、基因、设备还在网页版 ----
+type LemonResult = { added: number; duplicates: number; conflicts: number; ignored: number; invalid: number };
+
+export function LemonUpload() {
+  const [msg, setMsg] = useState<Msg>(quiet);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    setMsg(quiet);
+    try {
+      // Android 文件管理器可能把 JSON 标成纯文本，按文件名复核后再上传。
+      const got = await DocumentPicker.getDocumentAsync({ type: "*/*" });
+      if (got.canceled) return;
+      const file = got.assets[0];
+      if (!/\.json$/i.test(file.name)) throw new Error("请选择柠檬轻语导出的 JSON 文件。");
+      if ((file.size ?? 0) > 8 * 1024 * 1024) throw new Error("文件超过 8 MiB，请分批导出。");
+      const form = new FormData();
+      form.append("file", { uri: file.uri, name: file.name, type: "application/json" } as unknown as Blob);
+      const r = await api<LemonResult>("/iron/api/import/lemon", { method: "POST", body: form });
+      console.info("Lemon import completed", r.added, r.duplicates, r.conflicts, r.ignored, r.invalid);
+      setMsg({ tone: "ok", text: `新增 ${r.added} 条，重复 ${r.duplicates} 条，冲突 ${r.conflicts} 条，忽略 ${r.ignored} 条，无效 ${r.invalid} 条。` });
+    } catch (e) {
+      setMsg({ tone: "error", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Caption>上传本地 JSON 文件（最大 8 MiB），只导入六围和血糖。导入后可在「身体数据」查看。</Caption>
+      {/* 结果放在按钮上方：按钮在面板底部，提示写在下面会被挡住。 */}
+      <Note tone={msg.tone}>{msg.text}</Note>
+      <Button title={busy ? "导入中…" : "选择柠檬轻语导出的 JSON"} onPress={go} disabled={busy} />
+    </>
+  );
+}
+
+// ---- 导入健康数据和化验单：上传报告、随手记一条、导入 Zepp 和柠檬轻语 ----
 const KIND_NAMES: Record<string, string> = { symptom: "症状", condition: "病情", note: "笔记", measurement: "读数", medication: "用药" };
 type JournalEntry = { id: string | number; text: string; kind: string; display?: string };
 type Journal = { days?: { date: string; entries: JournalEntry[] }[] };
@@ -310,6 +346,8 @@ export function ImportBox() {
       <JournalBox />
       <Sub>导入 Zepp</Sub>
       <ZeppUpload />
+      <Sub>导入柠檬轻语</Sub>
+      <LemonUpload />
     </>
   );
 }

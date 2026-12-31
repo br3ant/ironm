@@ -251,6 +251,29 @@ async def lab_history(user_id: str = Depends(_verify())) -> dict[str, Any]:
     return {"rows": await history(user_id)}
 
 
+@router.get("/iron/api/measurements")
+async def measurements(user_id: str = Depends(_verify())) -> dict[str, Any]:
+    from ironm_agent.lemon import history
+
+    return {"rows": await history(user_id)}
+
+
+# 固定路径必须先于下面的动态路由注册，JSON 不走 ZIP 上传流程。
+@router.post("/iron/api/import/lemon")
+async def import_lemon(file: UploadFile, user_id: str = Depends(_verify())) -> dict[str, int]:
+    from ironm_agent import lemon
+
+    if not (file.filename or "").lower().endswith(".json"):
+        raise HTTPException(400, "请选择柠檬轻语导出的 JSON 文件")
+    raw = await file.read(lemon.MAX_BYTES + 1)
+    if len(raw) > lemon.MAX_BYTES:
+        raise HTTPException(413, "文件超过 8 MB")
+    try:
+        return await lemon.load(user_id, raw)
+    except imports.ImportFailed as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.post("/iron/api/import/{source}")
 async def import_health(
     source: Literal["apple", "zepp"], file: UploadFile = UPLOAD, tz: str = TZ, user_id: str = Depends(_verify())
