@@ -5122,8 +5122,72 @@ function readingTrend(rows) {
   return h("div", { class: "section" }, plot, caption);
 }
 
+function labStatistics(rows, annual, history) {
+  const reports = new Map();
+  for (const row of rows) if (!reports.has(row.report)) reports.set(row.report, row);
+  const overview = h("div", { class: "card" }, h("h3", {}, "年度概览"),
+    annual.map((year) => h("div", { class: "row-item" },
+      h("span", { class: "row-main" }, h("b", {}, `${year.year} 年 · ${year.total} 项`),
+        h("span", { class: "row-sub" }, `异常 ${year.abnormal} 项 / 可判定 ${year.assessed} 项`)), h("b", {}, year.rate))),
+    h("p", { class: "caption" }, "异常率按可判定结果计算。排除往期重复和待核对项。"));
+  const output = h("div");
+  const selectors = ["基准报告", "对比报告"].map((label, index) => {
+    const select = h("select", { "aria-label": label, onchange: () => {
+      const other = selectors[1 - index];
+      if (select.value === other.value) other.value = select.dataset.previous;
+      draw();
+    } }, Array.from(reports.values(), (row, pos) => h("option", { value: row.report }, `${pos + 1} · ${row.reportDate} · ${row.title}`)));
+    select.selectedIndex = 1 - index;
+    return select;
+  });
+  function unique(report) {
+    const results = new Map();
+    for (const row of rows) {
+      if (row.report !== report || row.repeatOf || row.state === "pending" || !row.key) continue;
+      results.set(row.key, results.has(row.key) ? null : row);
+    }
+    return results;
+  }
+  function draw() {
+    for (const select of selectors) select.dataset.previous = select.value;
+    const previous = unique(selectors[0].value);
+    const changes = { 新增异常: 0, 持续异常: 0, 恢复正常: 0 };
+    const groups = new Map();
+    for (const row of unique(selectors[1].value).values()) {
+      const before = row && previous.get(row.key);
+      if (!before) continue;
+      const change = row.state === "abnormal" && before.state === "normal" ? "新增异常"
+        : row.state === "abnormal" && before.state === "abnormal" ? "持续异常"
+        : row.state === "normal" && before.state === "abnormal" ? "恢复正常" : "";
+      if (change) changes[change]++;
+      const numeric = [before, row].every((item) => item.date && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(item.value.trim()));
+      const start = Number(before.value);
+      const delta = numeric && start ? (Number(row.value) - start) / Math.abs(start) * 100 : NaN;
+      const percent = Number.isFinite(delta) ? ` · ${delta > 0 ? "+" : ""}${delta.toFixed(1)}%` : "";
+      const values = `${before.value} → ${row.value} ${row.unit}`.trim() + percent;
+      if (!groups.has(row.group)) groups.set(row.group, []);
+      groups.get(row.group).push({ row, values, change });
+    }
+    output.replaceChildren(h("h3", {}, "异常变化"),
+      h("p", {}, Object.entries(changes).map(([label, count]) => `${label} ${count}`).join(" · ")),
+      h("p", { class: "caption" }, "基准 → 对比。仅比较两份报告中能唯一匹配的同单位、同标本项目。点指标看历次结果。"),
+      ...Array.from(groups, ([group, items]) => fold(group, `${items.length} 项 · 异常变化 ${items.filter((item) => item.change).length} 项`,
+        h("div", { class: "rows" }, items.map(({ row, values, change }) =>
+          h("button", { class: "row-item", type: "button", onclick: () => history(row) },
+            h("span", { class: "row-main" }, h("b", {}, row.name),
+              h("span", { class: "row-sub", style: "white-space:normal;overflow-wrap:anywhere" }, values)),
+            chip(change, change === "恢复正常" ? "good" : "attention"), icon("chevron", "sm")))))));
+    if (!groups.size) output.append(h("p", { class: "muted" }, "没有可比较的指标。"));
+  }
+  if (reports.size > 1) draw();
+  return fold("趋势统计", `${annual.length} 个年度 · 异常变化与报告对比`, overview,
+    reports.size > 1 ? h("div", { class: "card" }, h("h3", {}, "报告对比"),
+      selectors.map((select) => h("label", {}, select.getAttribute("aria-label"), select)), output)
+      : h("p", { class: "muted" }, "再上传一份报告即可对比。"));
+}
+
 async function labsPage(view) {
-  const { rows } = await api("/iron/api/labs");
+  const { rows, annual } = await api("/iron/api/labs");
   const search = h("input", { type: "search", placeholder: "搜索指标、报告或日期", "aria-label": "搜索指标、报告或日期", oninput: draw });
   // 分类按结果数量从多到少排，常用的排在前面。
   const groupCounts = new Map();
@@ -5173,6 +5237,7 @@ async function labsPage(view) {
     }));
     if (!reports.size) results.append(h("p", { class: "muted" }, rows.length ? "没有符合条件的指标。" : "还没有指标，上传报告后可在这里查看识别结果。"));
   }
+  if (annual?.length) view.append(labStatistics(rows, annual, history));
   view.append(section("报告", h("button", { class: "btn small", type: "button", onclick: uploadSheet }, "上传报告"),
     search, h("div", { style: "display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px" }, group, abnormal)), results);
   draw();
