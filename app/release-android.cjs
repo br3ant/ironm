@@ -44,3 +44,12 @@ try {
   throw error;
 }
 console.log('APK:', dest);
+
+// 新包保存后才清理旧版，清理失败也不能回滚已发布的版本号。
+for (const entry of fs.readdirSync(out, { withFileTypes: true })) {
+  const match = /^IronM-Private-\d+\.\d+\.\d+-(\d+)-arm64\.apk$/.exec(entry.name);
+  if (entry.isFile() && match && Number(match[1]) < app.android.versionCode) {
+    fs.unlinkSync(path.join(out, entry.name));
+    console.log('Removed APK:', entry.name);
+  }
+}
