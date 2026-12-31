@@ -246,9 +246,10 @@ def _zone(tz: str) -> str:
 
 @router.get("/iron/api/labs")
 async def lab_history(user_id: str = Depends(_verify())) -> dict[str, Any]:
-    from ironm_agent.lab_history import history
+    from ironm_agent.lab_history import annual, history
 
-    return {"rows": await history(user_id)}
+    rows = await history(user_id)
+    return {"rows": rows, "annual": annual(rows)}
 
 
 @router.get("/iron/api/measurements")

@@ -72,7 +72,9 @@ def item(r: dict[str, Any]) -> dict[str, str]:
     # 同名不同单位或标本不能直接连线。原文未核实的结果单列，不能算作异常或趋势点。
     identity = [r["series_id"] or r["local_key"], r["unit_text"], r["specimen_text"]]
     flag = ""
+    state = "unknown"
     if r["modality"] == "llm-unverified":
+        state = "pending"
         name += "（待核对）"
         identity.append(r["id"])
     else:
@@ -82,13 +84,34 @@ def item(r: dict[str, Any]) -> dict[str, str]:
         flag = {"偏高": "high", "偏低": "low"}.get(verdict, "")
         if printed in {"a", "abnormal", "异常"}:
             flag = "abnormal"
+        if flag:
+            state = "abnormal"
+        elif verdict == "正常" or printed in {"n", "normal", "正常"}:
+            state = "normal"
     return {
         "report": str(r["report_id"]), "title": r["title"] or f"体检报告 {r['report_id']}",
         "date": str(r["local_date"]), "reportDate": str(r["doc_date"]),
         "key": json.dumps(identity, ensure_ascii=False),
         "name": name, "value": r["value_text"], "unit": r["unit_text"], "ref": r["ref_text"],
-        "flag": flag, "group": group,
+        "flag": flag, "group": group, "state": state,
     }
+
+
+def annual(items: list[dict[str, str]]) -> list[dict[str, Any]]:
+    years: dict[str, dict[str, Any]] = {}
+    for row in items:
+        if row.get("repeatOf") or row["state"] == "pending":
+            continue
+        year = row["reportDate"][:4]
+        if not year.isdigit():
+            continue
+        counts = years.setdefault(year, {"year": year, "total": 0, "assessed": 0, "abnormal": 0})
+        counts["total"] += 1
+        counts["assessed"] += int(row["state"] in {"normal", "abnormal"})
+        counts["abnormal"] += int(row["state"] == "abnormal")
+    for counts in years.values():
+        counts["rate"] = f"{counts['abnormal'] / counts['assessed']:.1%}" if counts["assessed"] else "—"
+    return [years[year] for year in sorted(years, reverse=True)]
 
 
 async def history(user_id: str) -> list[dict[str, str]]:

@@ -29,3 +29,16 @@ class LabHistoryTest(unittest.TestCase):
         pending = lab_history.item(dict(row, modality="llm-unverified"))
         self.assertFalse(pending["flag"])
         self.assertNotEqual(pending["key"], item["key"])
+        self.assertEqual(pending["state"], "pending")
+        self.assertEqual(lab_history.item(dict(row, value_num=20))["state"], "normal")
+        self.assertEqual(lab_history.item(dict(row, ref_low=None, ref_high=None))["state"], "unknown")
+
+    def test_annual_excludes_unassessed_from_denominator(self):
+        row = dict(reportDate="2025-04-01", state="abnormal")
+        items = [row, dict(row, reportDate="2025-08-01", state="normal"), dict(row, state="pending"),
+                 dict(row, repeatOf="2024-04-01"), dict(row, state="unknown"),
+                 dict(row, reportDate="2026-01-01", state="unknown")]
+        self.assertEqual(lab_history.annual(items), [
+            dict(year="2026", total=1, assessed=0, abnormal=0, rate="—"),
+            dict(year="2025", total=3, assessed=2, abnormal=1, rate="50.0%"),
+        ])
