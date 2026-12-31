@@ -3,7 +3,7 @@ import { View } from "react-native";
 
 import { api } from "@/api/client";
 import { Fold } from "@/features/me/body-data";
-import { type Lab, labGroups, labHistory, labReports } from "@/features/me/labs";
+import { type Lab, type LabYear, compareLabs, labGroups, labHistory, labReports } from "@/features/me/labs";
 import { ReportUpload } from "@/features/me/settings";
 import { Spark } from "@/features/me/trend-chart";
 import { BackLink, Caption, Chip, Failed, kit, NeedLogin, Pills, Row, Sheet, Sub, useLoad } from "@/features/record/kit";
@@ -36,8 +36,54 @@ function History({ rows, selected }: { rows: Lab[]; selected: Lab }) {
   );
 }
 
+function Statistics({ rows, annual, select }: { rows: Lab[]; annual: LabYear[]; select: (row: Lab) => void }) {
+  const reports = Array.from(labReports(rows, "", false, "").values(), (items) => items[0]);
+  const [pair, setPair] = useState([reports[1]?.report, reports[0].report]);
+  const [base, target] = pair;
+  const { changes, groups } = compareLabs(rows, base, target);
+  return (
+    <>
+      <Sub>年度概览</Sub>
+      <View style={kit.card}>{annual.map((year) => (
+        <Row key={year.year} title={`${year.year} 年 · ${year.total} 项`} end={year.rate}
+          sub={`异常 ${year.abnormal} 项 / 可判定 ${year.assessed} 项`} />
+      ))}</View>
+      <Caption>异常率按可判定结果计算。排除往期重复和待核对项。</Caption>
+      {reports.length < 2 ? <Caption>再上传一份报告即可对比。</Caption> : (
+        <>
+          <Sub>报告对比</Sub>
+          {["基准报告", "对比报告"].map((label, index) => (
+            <View key={label}>
+              <Caption>{`${label} · ${reports.find((row) => row.report === pair[index])?.title}`}</Caption>
+              <Pills label={label} options={reports.map((row, pos) => [row.report, `${pos + 1} · ${row.reportDate}`] as const)}
+                value={pair[index]} onPick={(id) => {
+                  const next = [...pair];
+                  if (id === pair[1 - index]) next[1 - index] = pair[index];
+                  next[index] = id;
+                  setPair(next);
+                }} />
+            </View>
+          ))}
+          <Sub>异常变化</Sub>
+          <Caption>{Object.entries(changes).map(([label, count]) => `${label} ${count}`).join(" · ")}</Caption>
+          <Caption>基准 → 对比。仅比较两份报告中能唯一匹配的同单位、同标本项目。点指标看历次结果。</Caption>
+          {!groups.size ? <Caption>没有可比较的指标。</Caption> : null}
+          {Array.from(groups, ([group, items]) => (
+            <Fold small key={group} title={group} sub={`${items.length} 项 · 异常变化 ${items.filter((item) => item.change).length} 项`}>
+              <View style={kit.card}>{items.map(({ row, values, change }) => (
+                <Row key={row.key} title={row.name} sub={values} onPress={() => select(row)}
+                  end={<Chip text={change} tone={change === "恢复正常" ? undefined : "attention"} />} />
+              ))}</View>
+            </Fold>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
 export default function Labs() {
-  const { data, error, reload, loading } = useLoad(() => api<{ rows: Lab[] }>("/iron/api/labs"));
+  const { data, error, reload, loading } = useLoad(() => api<{ rows: Lab[]; annual?: LabYear[] }>("/iron/api/labs"));
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState("");
   const [choosing, setChoosing] = useState(false);
@@ -51,6 +97,11 @@ export default function Labs() {
       <Screen>
         <BackLink label="我" fallback="/me" />
         <PageTitle>体检与化验</PageTitle>
+        {data?.annual?.length && rows.length ? (
+          <Fold title="趋势统计" sub={`${data.annual.length} 个年度 · 异常变化与报告对比`}>
+            <Statistics key={JSON.stringify(data.annual)} rows={rows} annual={data.annual} select={setOpen} />
+          </Fold>
+        ) : null}
         <Button title="上传报告" onPress={() => setOpen("upload")} />
         <LinkButton title={loading ? "正在读取…" : "刷新报告"} onPress={reload} />
         {error ? <Failed error={error} retry={reload} /> : null}
